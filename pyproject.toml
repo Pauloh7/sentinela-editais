@@ -1,7 +1,8 @@
 [project]
 name = "sentinela-editais"
 version = "0.1.0"
-description = "Raspador de editais de portais municipais Instar que só diz que deu certo quando consegue provar."
+description = "Scraper for procurement notices from Brazilian city halls on the Instar portal that only says it worked when it can prove it."
+license = "MIT"
 requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
