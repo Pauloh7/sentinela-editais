@@ -77,6 +77,29 @@ def resumo_cruzamento(cruzamento: dict[str, Any]) -> list[str]:
     return [f"compras: {cruzamento['compras']}"] + [f"{texto}: {qtde}" for qtde, texto in grupos if qtde]
 
 
+def situacao_pncp(cruzamento: dict[str, Any] | None, consultado: bool) -> str:
+    """Resume numa linha o cruzamento de uma cidade com o PNCP.
+
+    Uma consulta que falhou basta para o resumo dizer "falhou": com qualquer falha, a contagem de compras está
+    incompleta e não aparece, para que zero compras nunca seja lido como "o PNCP não tem nada".
+
+    Args:
+        cruzamento: Bloco ``pncp`` do resultado da cidade, ou ``None`` quando o PNCP não foi consultado para ela.
+        consultado: Se a execução consultou o PNCP (``False`` quando a coleta rodou com ``--sem-pncp``).
+
+    Returns:
+        O resumo: não consultado (e por quê), falhou (com o número de consultas) ou os grupos do cruzamento.
+    """
+    if not consultado:
+        return "não consultado (coleta com --sem-pncp)"
+    if cruzamento is None:
+        return "não consultado (sem CNPJ)"
+    falhas = len(cruzamento["falhas"])
+    if falhas:
+        return f"falhou ({falhas} consulta{'s' if falhas > 1 else ''})"
+    return "; ".join(resumo_cruzamento(cruzamento))
+
+
 def gerar_painel(execucao: dict[str, Any]) -> str:
     """Monta o HTML do painel a partir do ``resultado.json`` de uma execução.
 
@@ -87,14 +110,12 @@ def gerar_painel(execucao: dict[str, Any]) -> str:
         O documento HTML completo.
     """
     linhas: list[str] = []
+    consultado = execucao.get("janela_pncp") is not None
     for cidade in execucao["cidades"]:
         cor = CORES.get(cidade["veredito"], "#555")
         cruzamento = cidade.get("pncp")
-        if cruzamento is None:
-            pncp = "não consultado (sem CNPJ)"
-        elif cruzamento.get("falhas"):
-            pncp = _celula(f"falhou ({len(cruzamento['falhas'])} consultas)")
-        else:
+        pncp = _celula(situacao_pncp(cruzamento, consultado))
+        if consultado and cruzamento is not None and not cruzamento["falhas"]:
             competitivas = "".join(
                 f"<li>{_celula(c['modalidade'])} {_numero(c['numero'])}, "
                 f"processo {_celula(c.get('processo_texto') or _numero(c['processo']))}, "
@@ -102,7 +123,6 @@ def gerar_painel(execucao: dict[str, Any]) -> str:
                 for c in cruzamento["ausentes"]
                 if c["modalidade"].startswith(PREFIXOS_COMPETITIVOS)
             )
-            pncp = "; ".join(_celula(parte) for parte in resumo_cruzamento(cruzamento))
             if competitivas:
                 pncp += f"<ul>{competitivas}</ul>"
         achados = "".join(

@@ -24,7 +24,7 @@ import yaml
 
 from sentinela.coleta import coletar_cidade, ler_guardados
 from sentinela.modelos import Achado, Edital, Veredito
-from sentinela.painel import gerar_painel
+from sentinela.painel import gerar_painel, situacao_pncp
 from sentinela.pncp import compras_de_registros, cruzar, orgaos_do_municipio, registros_do_orgao
 from sentinela.verificacao import verificar_cidade
 
@@ -106,6 +106,18 @@ def _cruzamento(editais: list[Edital], arquivo: Path) -> dict[str, Any]:
     return asdict(cruzamento)
 
 
+def _imprimir_pncp(cruzamento: dict[str, Any] | None, consultado: bool) -> None:
+    """Imprime o status do PNCP de uma cidade e, se houve falha, a primeira delas.
+
+    Args:
+        cruzamento: Bloco ``pncp`` do resultado da cidade, ou ``None``.
+        consultado: Se a execução consultou o PNCP.
+    """
+    print(f"    PNCP: {situacao_pncp(cruzamento, consultado)}", flush=True)
+    if consultado and cruzamento is not None and cruzamento["falhas"]:
+        print(f"      primeira falha: {cruzamento['falhas'][0][:160]}", flush=True)
+
+
 def coletar(arquivo_cidades: Path, pasta_dados: Path, so_cidade: str | None, com_pncp: bool) -> Path:
     """Roda a coleta e a verificação de todas as cidades do arquivo.
 
@@ -171,6 +183,7 @@ def coletar(arquivo_cidades: Path, pasta_dados: Path, so_cidade: str | None, com
                 f"extraídos {resultado.qtde_extraida}, achados {len(resultado.achados)}",
                 flush=True,
             )
+            _imprimir_pncp(registro["pncp"], com_pncp)
 
     dados = {
         "execucao": execucao,
@@ -238,6 +251,7 @@ def reverificar(pasta_execucao: Path, pasta_dados: Path) -> None:
             for edital in resultado.editais:
                 saida_editais.write(json.dumps({"cidade": nome, **asdict(edital)}, ensure_ascii=False) + "\n")
             print(f"{nome}: {resultado.veredito.value}, {len(resultado.achados)} achado(s)")
+            _imprimir_pncp(registro["pncp"], dados["janela_pncp"] is not None)
     dados["reverificado_em"] = datetime.now(FUSO).isoformat(timespec="seconds")
     arquivo.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
     painel = gerar_painel(dados)
@@ -249,8 +263,8 @@ def reverificar(pasta_execucao: Path, pasta_dados: Path) -> None:
 def baixar_pncp_da_execucao(pasta_execucao: Path, arquivo_cidades: Path) -> None:
     """Baixa o PNCP de uma execução gravada, na janela dela, para as cidades com CNPJ.
 
-    Serve para execuções coletadas sem os registros do PNCP guardados; depois,
-    ``reverificar`` refaz o cruzamento a partir deles.
+    Serve para execuções coletadas sem os registros do PNCP guardados, ou em que o
+    PNCP falhou; depois, ``reverificar`` refaz o cruzamento a partir deles.
 
     Args:
         pasta_execucao: Pasta da execução.
@@ -264,7 +278,14 @@ def baixar_pncp_da_execucao(pasta_execucao: Path, arquivo_cidades: Path) -> None
         if not cnpj:
             continue
         print(f"[{datetime.now(FUSO):%H:%M:%S}] PNCP {registro['cidade']}", flush=True)
-        _baixar_pncp(str(cnpj), inicio, fim, pasta_execucao / _slug(registro["cidade"]) / ARQUIVO_PNCP)
+        arquivo = pasta_execucao / _slug(registro["cidade"]) / ARQUIVO_PNCP
+        _baixar_pncp(str(cnpj), inicio, fim, arquivo)
+        conteudo = json.loads(gzip.decompress(arquivo.read_bytes()).decode("utf-8"))
+        falhas = conteudo["falhas"]
+        print(f"    registros: {len(conteudo['registros'])}, consultas que falharam: {len(falhas)}", flush=True)
+        if falhas:
+            print(f"      primeira falha: {falhas[0][:160]}", flush=True)
+    print("o cruzamento só é refeito com: python -m sentinela.executar reverificar <execução> <dados>")
 
 
 def _achado(achado: Achado) -> dict[str, str]:

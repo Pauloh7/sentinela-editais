@@ -136,7 +136,7 @@ Execução `20261219T001341`: 11 cidades, 179 páginas, 8.564 editais, coletados
 |---|---|---|---|---|
 | Andradina | `ok` | 952 | 952 | compras: 260; achadas pelo número e processo: 11; não achadas com disputa (pregão, concorrência…): 2; não achadas diretas (dispensa, inexigibilidade…): 247 |
 | Aparecida | `ok` | 1060 | 1060 | compras: 46; achadas pelo número e processo: 19; mesmo processo, outro número no portal: 2; não achadas diretas (dispensa, inexigibilidade…): 25 |
-| Macaubal | `ok` | 924 | 924 | sem CNPJ |
+| Macaubal | `ok` | 924 | 924 | não consultado (sem CNPJ) |
 | Alto Alegre | `ok` | 406 | 406 | compras: 4; achadas com processo sem ano (processo repete o número): 4 |
 | Arapeí | `ok` | 220 | 220 | compras: 2; achadas pelo número e processo: 2 |
 | Candeias | `ok` | 915 | 915 | compras: 6; achadas pelo número e processo: 5; achadas com processo sem ano (processo sem ano): 1 |

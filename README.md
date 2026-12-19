@@ -140,7 +140,7 @@ Run `20261219T001341`: 11 cities, 179 pages, 8,564 notices, collected from 00:13
 |---|---|---|---|---|
 | Andradina | `ok` | 952 | 952 | purchases: 260; matched by number and process: 11; not found, competitive (pregão, concorrência…): 2; not found, direct awards (dispensa, inexigibilidade…): 247 |
 | Aparecida | `ok` | 1060 | 1060 | purchases: 46; matched by number and process: 19; same process, another number on the portal: 2; not found, direct awards (dispensa, inexigibilidade…): 25 |
-| Macaubal | `ok` | 924 | 924 | no CNPJ |
+| Macaubal | `ok` | 924 | 924 | not queried (no CNPJ) |
 | Alto Alegre | `ok` | 406 | 406 | purchases: 4; matched with process lacking the year (process repeats the number): 4 |
 | Arapeí | `ok` | 220 | 220 | purchases: 2; matched by number and process: 2 |
 | Candeias | `ok` | 915 | 915 | purchases: 6; matched by number and process: 5; matched with process lacking the year (process without the year): 1 |

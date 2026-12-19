@@ -108,3 +108,29 @@ def grupo_pncp(texto: str) -> str:
     if aproximada:
         return f"matched with process lacking the year ({PADROES_PNCP[aproximada['padrao']]}): {qtde}"
     return f"{GRUPOS_PNCP[rotulo]}: {qtde}"
+
+
+SITUACOES_PNCP: dict[str, str] = {
+    "não consultado (coleta com --sem-pncp)": "not queried (collected with --sem-pncp)",
+    "não consultado (sem CNPJ)": "not queried (no CNPJ)",
+}
+
+_FALHOU = re.compile(r"falhou \((?P<qtde>\d+) consultas?\)")
+
+
+def situacao_pncp(texto: str) -> str:
+    """Traduz o resumo do PNCP de uma cidade, como ``situacao_pncp`` do painel o escreve.
+
+    Args:
+        texto: Resumo: não consultado, falhou ou os grupos do cruzamento separados por ``; ``.
+
+    Returns:
+        O resumo em inglês.
+    """
+    if texto in SITUACOES_PNCP:
+        return SITUACOES_PNCP[texto]
+    falhou = _FALHOU.fullmatch(texto)
+    if falhou:
+        qtde = int(falhou["qtde"])
+        return f"failed ({qtde} quer{'ies' if qtde > 1 else 'y'})"
+    return "; ".join(grupo_pncp(grupo) for grupo in texto.split("; "))

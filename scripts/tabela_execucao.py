@@ -16,7 +16,7 @@ sys.path[:0] = [str(RAIZ), str(RAIZ / "scripts")]
 
 import traducao  # noqa: E402
 
-from sentinela.painel import resumo_cruzamento  # noqa: E402
+from sentinela.painel import situacao_pncp  # noqa: E402
 from sentinela.pncp import PREFIXOS_COMPETITIVOS  # noqa: E402
 
 
@@ -32,23 +32,19 @@ def _par(par: list[int] | None) -> str:
     return "—" if not par else f"{par[0]}/{par[1]}"
 
 
-def _pncp(cruzamento: dict | None, em_ingles: bool) -> str:
-    """Resume o cruzamento com o PNCP de uma cidade.
+def _pncp(cruzamento: dict | None, consultado: bool, em_ingles: bool) -> str:
+    """Resume o cruzamento com o PNCP de uma cidade, com o mesmo texto do painel.
 
     Args:
         cruzamento: Bloco ``pncp`` do resultado, ou ``None``.
+        consultado: Se a execução consultou o PNCP.
         em_ingles: Traduz o texto (``scripts/traducao.py``).
 
     Returns:
         Texto curto para a célula da tabela.
     """
-    if cruzamento is None:
-        return "no CNPJ" if em_ingles else "sem CNPJ"
-    if cruzamento["falhas"]:
-        qtde = len(cruzamento["falhas"])
-        return f"failed ({qtde} queries)" if em_ingles else f"falhou ({qtde} consultas)"
-    grupos = resumo_cruzamento(cruzamento)
-    return "; ".join(traducao.grupo_pncp(g) for g in grupos) if em_ingles else "; ".join(grupos)
+    situacao = situacao_pncp(cruzamento, consultado)
+    return traducao.situacao_pncp(situacao) if em_ingles else situacao
 
 
 def main(caminho: Path, em_ingles: bool) -> None:
@@ -59,6 +55,7 @@ def main(caminho: Path, em_ingles: bool) -> None:
         em_ingles: Imprime só a tabela, em inglês.
     """
     execucao = json.loads(caminho.read_text(encoding="utf-8"))
+    consultado = execucao.get("janela_pncp") is not None
     if em_ingles:
         print("| City | Verdict | Total on the portal | Extracted | PNCP (60 days) |")
     else:
@@ -67,7 +64,7 @@ def main(caminho: Path, em_ingles: bool) -> None:
     for cidade in execucao["cidades"]:
         print(
             f"| {cidade['cidade']} | `{cidade['veredito']}` | {cidade['total_informado']} | "
-            f"{cidade['qtde_extraida']} | {_pncp(cidade.get('pncp'), em_ingles)} |"
+            f"{cidade['qtde_extraida']} | {_pncp(cidade.get('pncp'), consultado, em_ingles)} |"
         )
     if em_ingles:
         return
