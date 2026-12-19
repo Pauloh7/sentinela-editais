@@ -1,0 +1,5 @@
+# Only the result and the panel of each run are kept here; the raw responses and
+# editais.jsonl go to the workflow run as an artifact (90 days).
+execucoes/*/*
+!execucoes/*/resultado.json
+!execucoes/*/painel.html
