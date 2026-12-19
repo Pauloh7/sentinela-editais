@@ -1,0 +1,2 @@
+# Páginas e CSVs reais dos portais: guardados byte a byte, sem conversão de fim de linha.
+tests/fixtures/** -text

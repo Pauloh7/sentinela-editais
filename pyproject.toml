@@ -1,0 +1,9 @@
+[project]
+name = "sentinela-editais"
+version = "0.1.0"
+description = "Raspador de editais de portais municipais Instar que só diz que deu certo quando consegue provar."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

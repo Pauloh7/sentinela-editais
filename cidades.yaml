@@ -1,0 +1,21 @@
+# Prefeituras com portal Instar e módulo de editais (/portal/editais/1 com total e CSV),
+# conferidas em 18/12/2026. Belford Roxo (0 editais) e Inocência (1 edital) entram como
+# casos de lista vazia e quase vazia.
+#
+# ibge: API de localidades do IBGE.
+# cnpj: órgão "MUNICIPIO DE <NOME>" entre os que publicaram no PNCP com esse código IBGE
+#       (python -m sentinela.executar orgaos <ibge>), conferido em 18/12/2026.
+#       Macaubal ficou sem CNPJ: nenhum órgão do município apareceu no PNCP
+#       (pregão eletrônico, dispensa e inexigibilidade, 180 dias).
+cidades:
+  - {nome: Andradina, uf: SP, host: "https://www.andradina.sp.gov.br", ibge: "3502101", cnpj: "44428506000171"}
+  - {nome: Aparecida, uf: SP, host: "https://www.aparecida.sp.gov.br", ibge: "3502507", cnpj: "46680518000114"}
+  - {nome: Macaubal, uf: SP, host: "https://macaubal.sp.gov.br", ibge: "3528106", cnpj: null}
+  - {nome: Alto Alegre, uf: SP, host: "https://www.altoalegre.sp.gov.br", ibge: "3501103", cnpj: "44440121000120"}
+  - {nome: Arapeí, uf: SP, host: "https://www.arapei.sp.gov.br", ibge: "3503158", cnpj: "65058984000107"}
+  - {nome: Candeias, uf: MG, host: "https://www.candeias.mg.gov.br", ibge: "3112000", cnpj: "17888090000100"}
+  - {nome: Costa Rica, uf: MS, host: "https://www.costarica.ms.gov.br", ibge: "5003256", cnpj: "15389596000130"}
+  - {nome: Itapuí, uf: SP, host: "https://www.itapui.sp.gov.br", ibge: "3522901", cnpj: "46189726000115"}
+  - {nome: Januária, uf: MG, host: "https://www.januaria.mg.gov.br", ibge: "3135209", cnpj: "21461546000110"}
+  - {nome: Inocência, uf: MS, host: "https://www.inocencia.ms.gov.br", ibge: "5004403", cnpj: "03342938000188"}
+  - {nome: Belford Roxo, uf: RJ, host: "https://www.belfordr.instartecnologia.com.br", ibge: "3300456", cnpj: "39485438000142"}

@@ -1,0 +1,171 @@
+# sentinela-editais
+
+Raspador de editais de licitação de portais municipais que só diz "deu certo" quando consegue provar.
+
+Quase todo raspador falha em silêncio: o site muda uma classe CSS, a paginação ou o texto de uma mensagem, e o código continua rodando, só que devolve menos dados, ou nada. Este projeto coleta os editais de prefeituras que usam o mesmo portal (Instar Tecnologia) e confere cada execução por três caminhos independentes: a listagem em HTML, o CSV que o próprio portal exporta e o PNCP (Portal Nacional de Contratações Públicas).
+
+## Como funciona
+
+```
+python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+.venv/Scripts/python -m sentinela.executar coletar cidades.yaml data       # todas as cidades
+.venv/Scripts/python -m sentinela.executar coletar cidades.yaml data --cidade Andradina --sem-pncp
+.venv/Scripts/python -m sentinela.executar reverificar data/execucoes/<data-hora> data   # regras atuais, sem rede
+.venv/Scripts/python -m sentinela.executar orgaos 3502101                  # CNPJs de um município no PNCP
+.venv/Scripts/python -m pytest
+```
+
+Cada execução grava em `data/execucoes/<data-hora>/`:
+
+- as respostas brutas compactadas (`pagina_NNN.html.gz`, `csv_NNN.csv.gz` e `pncp.json.gz` por cidade), para reproduzir qualquer falha. `reverificar` aplica as regras atuais a esses arquivos sem acessar a rede;
+- `editais.jsonl`, um edital por linha;
+- `resultado.json` e `painel.html`, com o veredito e as constatações de cada cidade.
+
+O painel da última execução também fica em `data/painel.html`.
+
+## Vereditos
+
+Cada cidade termina com um de quatro resultados. Nenhum é dado por omissão.
+
+| Veredito | Quando |
+|---|---|
+| `ok` | todas as regras passaram |
+| `vazio_confirmado` | total 0, com a mensagem do próprio portal ("Nenhum edital foi encontrado") dentro da área de resultado, e nenhum item ou link de edital em lugar nenhum da página |
+| `suspeito` | a coleta bate, mas algo mudou ou não é conhecido: situação nova, rótulo novo, estrutura nova em relação à execução anterior, queda brusca do total |
+| `erro` | alguma prova falhou: total, paginação, contagem, CSV, contrato, robots.txt, HTTP |
+
+Uma nota (gravidade `ok`) aparece no relatório sem piorar o veredito. Só existe um tipo: título vazio, campo obrigatório ausente ou rótulo sem valor, quando o CSV da mesma sessão também vem vazio para aquele edital e o resto da linha bate. Aí é o portal que não informa. Sem essa confirmação, é erro.
+
+## Regras
+
+**Total e paginação.** O portal informa o total (`<span class="sw_qtde_resultados">952</span>`) e o número de páginas. O raspador exige que:
+
+- o total seja legível e igual em todas as páginas;
+- o número de páginas seja `ceil(total / 50)`;
+- cada página tenha exatamente `min(50, total − 50 × (página − 1))` itens;
+- os editais distintos extraídos somem o total;
+- nenhum id se repita entre páginas.
+
+**Duas contagens por página.** Os itens são contados pelo seletor (`div.ed_edital`) e, à parte, pelos links de detalhe (`/portal/editais/0/1/<id>/`). Também se procura item ou link de edital na página inteira, fora da área de listagem. Se as contagens divergirem, a leitura não é confiável.
+
+**Mensagem.** O texto ao lado do total precisa combinar com ele: "Nenhum edital foi encontrado" (0), "edital encontrado" (1) ou "editais encontrados" (2 ou mais).
+
+**Segunda leitura: o CSV do portal.** O botão "CSV" exporta a última listagem aberta na sessão. Depois de cada página, o raspador baixa o CSV na mesma sessão e compara linha a linha: título e descrição, nº da licitação, do edital e do processo, postagem, realização, modalidade e situação. Os valores estimado e homologado só existem no CSV, e só são copiados para o edital quando a linha inteira bateu. O CSV do portal tem três armadilhas, todas vistas em dados reais:
+
+- não usa aspas, e o título ou a descrição podem conter `;` (41 das 50 linhas da página 1 de Andradina);
+- a descrição pode conter quebra de linha, o que parte o registro em várias linhas físicas;
+- o texto vem com entidades HTML (`kit&#39;s` no lugar de `kit's`).
+
+Por isso as 11 colunas da direita são lidas pela posição a partir do fim, o registro é remontado juntando linhas até fechar as 13 colunas com uma data na coluna de postagem, e as entidades são desfeitas antes de comparar.
+
+**Contrato de cada edital.**
+
+- Título, postagem, modalidade e situação são obrigatórios.
+- Datas só nos formatos `dd/mm/aaaa` ou `dd/mm/aaaa às HHhMM`.
+- Rótulo presente sem valor é erro, salvo quando o CSV confirma que o portal deixou o campo vazio (vira nota).
+- A lista de situações é positiva: só entra o que foi visto no portal. Situação fora dela não é encaixada em nenhuma categoria e vira `suspeito`. `-` é o "sem situação" do próprio portal.
+
+**Estrutura.** Cada execução guarda as classes `ed_*`/`sw_*` da listagem e os rótulos dos campos. Um elemento que não existia na execução anterior torna a cidade `suspeito`.
+
+**robots.txt.** A coleta lê o robots.txt de cada portal antes de começar e respeita o `Crawl-delay`. As páginas da listagem ficam em `/portal/editais/`; o que os portais bloqueiam é `/editais/`, onde estão os arquivos dos editais, que o raspador não baixa.
+
+## Terceira fonte: o PNCP
+
+A Lei 14.133/2021 obriga a publicação das contratações no PNCP, que tem API pública. Para cada prefeitura com CNPJ em `cidades.yaml`, o raspador busca as contratações dos últimos 60 dias e procura cada uma entre os editais raspados.
+
+- **Chave:** casa quando o número/ano da compra é o `Nº Licitação` do edital **e** o processo é o `Nº Processo`. O número sozinho não basta, porque se repete entre modalidades no mesmo ano: em Andradina existem o pregão 83/2026 e uma dispensa 83/2026.
+- **Processo sem ano:** algumas prefeituras publicam no PNCP o processo sem o ano. Para essas compras valem três padrões, vistos em dados reais e testados nessa ordem: processo sem ano, números trocados entre compra e processo, e processo que repete o número da compra. Todos exigem a mesma família de modalidade e um único edital candidato, e as casadas por eles são contadas à parte.
+- **Separação:** as contratações não achadas são divididas entre **com disputa** (pregão, concorrência, leilão, concurso, diálogo), que pedem edital publicado, e **diretas** (dispensa, inexigibilidade, credenciamento…), que o portal normalmente não lista como edital.
+- **Sem efeito no veredito:** o PNCP não muda o veredito da coleta, porque mede se o portal publica tudo, não se o raspador leu certo. Ele aparece numa coluna própria do painel.
+
+Comportamento da API, conferido em 18/12/2026:
+
+- consulta sem modalidade dá HTTP 403, então a busca percorre as 20 modalidades de `/api/pncp/v1/modalidades`;
+- "sem resultado" vem como HTTP 204 com corpo vazio;
+- `tamanhoPagina` acima de 50 dá HTTP 400;
+- excesso de requisições dá HTTP 429, e o cliente espera e repete;
+- o mesmo código IBGE traz prefeitura, câmara, autarquias, consórcios e órgãos estaduais, por isso o filtro é pelo CNPJ da prefeitura.
+
+## Teste de mutação
+
+`tests/test_mutacao.py` parte de páginas e CSVs reais e muda uma coisa de cada vez. Nenhuma mutação pode sair `ok` nem `vazio_confirmado`. A tabela abaixo sai de `python scripts/tabela_mutacoes.py`.
+
+| Mutação | Veredito | Regras que acusaram |
+|---|---|---|
+| sem o primeiro item | erro | CSV, itens por página, total |
+| sem um item do meio | erro | CSV, itens por página, total |
+| sem o último item | erro | CSV, itens por página, total |
+| classe dos itens trocada | erro | CSV, itens por página, leitura, total |
+| classe do título trocada | erro | CSV, contrato, leitura |
+| total some da página | erro | total |
+| total informado menor | erro | itens por página, total |
+| mensagem de vazio com itens na página | erro | mensagem |
+| rótulo Situação vira Status no item do meio | erro | CSV, contrato |
+| Nº Processo vazio no último item | erro | CSV, contrato |
+| Situação vazia no primeiro item | erro | CSV, contrato |
+| postagem em formato novo no primeiro item | erro | CSV, contrato |
+| item repetido no lugar do seguinte | erro | CSV, total, unicidade |
+| dois itens trocados de lugar | erro | CSV |
+| link de detalhe aponta para outro edital | erro | leitura |
+| título vazio no último item | erro | CSV, contrato |
+| título do item do meio ganha uma palavra | erro | CSV |
+| descrição alterada no item do meio | erro | CSV |
+| CSV sem a última linha | erro | CSV |
+| CSV com título trocado no meio | erro | CSV |
+| CSV com postagem e realização trocadas | erro | CSV |
+| CSV cortado no meio de um registro | erro | CSV |
+| CSV só com o cabeçalho | erro | CSV |
+| CSV não baixado | erro | CSV |
+| página vazia: sem a mensagem de vazio | erro | mensagem |
+| página vazia: mensagem de indisponibilidade no lugar | erro | mensagem |
+| página vazia: total 0 com um item na página | erro | leitura |
+| página vazia: frase de vazio solta fora da área de resultado | erro | mensagem |
+| página vazia: área de listagem ausente | erro | estrutura (0 áreas de listagem na página) |
+
+Algumas mutações só são pegas pela comparação com o CSV: itens trocados de lugar, título ou descrição alterados, título esvaziado. Sem a segunda leitura, elas passariam.
+
+Um caso desses testes revelou um furo no próprio raspador. Um edital posto na página vazia logo depois do fim da área de listagem saía `vazio_confirmado`, porque a ausência era provada pelo mesmo seletor que não enxergava o item. A regra de procurar item e link de edital na página inteira veio daí.
+
+## Execução de 19/12/2026
+
+Execução `20261219T001341`: 11 cidades, 179 páginas, 8.564 editais, coletados de 00h13 a 00h45 de 19/12/2026 (horário de Brasília). O PNCP foi consultado na janela de 20/10 a 19/12/2026, com os registros baixados de 00h49 a 01h17 do mesmo dia. Os números abaixo saem de `python scripts/tabela_execucao.py data/execucoes/20261219T001341/resultado.json`, depois de `reverificar` com as regras atuais.
+
+| Cidade | Veredito | Total no portal | Extraídos | PNCP (60 dias) |
+|---|---|---|---|---|
+| Andradina | `ok` | 952 | 952 | compras: 260; achadas pelo número e processo: 11; não achadas com disputa (pregão, concorrência…): 2; não achadas diretas (dispensa, inexigibilidade…): 247 |
+| Aparecida | `ok` | 1060 | 1060 | compras: 46; achadas pelo número e processo: 19; mesmo processo, outro número no portal: 2; não achadas diretas (dispensa, inexigibilidade…): 25 |
+| Macaubal | `ok` | 924 | 924 | sem CNPJ |
+| Alto Alegre | `ok` | 406 | 406 | compras: 4; achadas com processo sem ano (processo repete o número): 4 |
+| Arapeí | `ok` | 220 | 220 | compras: 2; achadas pelo número e processo: 2 |
+| Candeias | `ok` | 915 | 915 | compras: 6; achadas pelo número e processo: 5; achadas com processo sem ano (processo sem ano): 1 |
+| Costa Rica | `ok` | 1888 | 1888 | compras: 27; achadas pelo número e processo: 11; mesmo processo, outro número no portal: 1; sem chave para casar: 1; não achadas diretas (dispensa, inexigibilidade…): 14 |
+| Itapuí | `ok` | 1432 | 1432 | compras: 11; achadas pelo número e processo: 10; não achadas diretas (dispensa, inexigibilidade…): 1 |
+| Januária | `ok` | 766 | 766 | compras: 22; achadas com processo sem ano (números trocados): 5; achadas com processo sem ano (processo sem ano): 14; não achadas diretas (dispensa, inexigibilidade…): 3 |
+| Inocência | `ok` | 1 | 1 | compras: 53; sem chave para casar: 3; não achadas com disputa (pregão, concorrência…): 37; não achadas diretas (dispensa, inexigibilidade…): 13 |
+| Belford Roxo | `vazio_confirmado` | 0 | 0 | compras: 13; não achadas com disputa (pregão, concorrência…): 10; não achadas diretas (dispensa, inexigibilidade…): 3 |
+
+### O que a primeira passada pegou
+
+Com as regras de então, a mesma coleta saiu `ok` em 2 cidades, `vazio_confirmado` em 1, `suspeito` em 1 e `erro` em 7. Nenhum dos erros era de extração; todos eram diferenças entre o que o raspador esperava e o que os portais de fato publicam. Cada uma foi conferida nos arquivos brutos antes de mudar a regra:
+
+- **Espaço não separável junto ao `;`** (12 linhas em Arapeí, Candeias, Costa Rica, Itapuí e Januária): a descrição começa com `\xa0` ou o título termina com ele. A página apara cada campo e o CSV não. Agora os espaços em volta do `;` saem dos dois lados antes de comparar.
+- **Caractere de controle** (3 linhas em Januária): `\x02` no meio da descrição, no HTML bruto e no CSV. O lxml o descarta ao montar a árvore; o CSV o mantém. A normalização agora tira caracteres de controle dos dois lados.
+- **Campo vazio no portal** (Realização vazia em 6 cidades, Postagem ausente em 8, título vazio em 2 cartas convite de Macaubal): nos casos vistos, o CSV da mesma sessão também vem vazio e a linha bate com a página. Isso passou a ser nota, só quando o CSV confirma. Sem o CSV, continua erro.
+- **Situações novas** (Cancelada, Retificado, Adiado, Ratificada, em 6 cidades): deram `suspeito`, como a regra manda. Entraram na lista depois de vistas.
+
+Antes dessa passada, Andradina já tinha mostrado duas falhas do leitor do CSV: quebra de linha dentro da descrição, que partia o registro em 3 das 20 páginas, e entidades HTML no texto (`kit&#39;s`).
+
+### O que o PNCP mostrou
+
+- **Andradina:** dois pregões publicados no PNCP não estão na listagem do portal coletada em 19/12/2026: o 65/2026 (processo 82/2026, publicado no PNCP em 26/11/2026) e o 89/2026 (processo 110/2026, publicado em 15/12/2026). A busca foi feita pelo número, pelo processo e pelas palavras do objeto.
+- **Inocência e Belford Roxo:** o portal tem 1 e 0 editais, enquanto o PNCP traz 37 e 10 contratações com disputa no período. A coleta está certa: o portal mostra isso mesmo, e o vazio de Belford Roxo vem com a mensagem do portal. O que o cruzamento mostra é que essas licitações não estão no módulo de editais da Instar dessas prefeituras. Onde mais elas são publicadas não foi verificado.
+- **Processo sem ano no PNCP:** em 6 das 10 prefeituras com CNPJ, alguma compra vem com o campo `processo` sem ano. Nas que casaram (Januária, Alto Alegre e Candeias), ele traz o processo sem o ano ("172"), os números trocados (o PNCP diz pregão 166/2026, processo "43"; o portal diz licitação 43/2026, processo 166/2026) ou o próprio número da compra ("5"). Os três padrões casam só com um único candidato da mesma família de modalidade, e são contados à parte. Antes disso, os 5 pregões com números trocados de Januária apareciam como "não achados", e eram falso alarme.
+- **Mesmo processo, outro número** (2 em Aparecida, 1 em Costa Rica): em Aparecida, o PNCP publica a inexigibilidade 30/2026 com o processo 144/2026, que no portal é o Chamamento Público 8/2026; o caso da 19/2026 (processo 80/2026, Chamamento 5/2026) é igual. O caso de Costa Rica não foi olhado.
+- **Contratações diretas** (dispensa, inexigibilidade, credenciamento): a maior parte das não achadas. O portal normalmente não as lista como edital, por isso ficam separadas.
+
+## Limites conhecidos
+
+- A amostra de cidades vem dos portais Instar que o [Querido Diário](https://github.com/okfn-brasil/querido-diario) usa para diários oficiais (111 em 16/12/2026). Numa amostra de 20 delas, conferida em 18/12/2026, 17 tinham o módulo de editais, Brejo Alegre e Porangaba devolveram página sem lista e São Roque redireciona para uma página 404. O total de prefeituras que usam a Instar não foi levantado.
+- Só a listagem é lida. A página de detalhe de cada edital (arquivos, contratos, vencedores, movimentações) fica para depois.
+- Os termos de uso lidos foram os de Aparecida: permitem reproduzir o conteúdo "em parte ou na íntegra" e vedam a reprodução alterada e para fins comerciais. Cada prefeitura publica os seus, e os das outras cidades não foram lidos.
+- Macaubal ficou sem CNPJ: nenhum órgão do município apareceu no PNCP em 180 dias (pregão eletrônico, dispensa e inexigibilidade).
