@@ -25,6 +25,17 @@ Cada execução grava em `data/execucoes/<data-hora>/`:
 
 O painel da última execução também fica em `data/painel.html`.
 
+## Coleta agendada
+
+O [`.github/workflows/coleta.yml`](.github/workflows/coleta.yml) roda a coleta completa todo dia às 06h (horário de Brasília) no GitHub Actions:
+
+- o painel da última execução fica publicado em **https://pauloh7.github.io/sentinela-editais/**;
+- o `resultado.json` e o painel de cada execução vão para o branch [`dados`](https://github.com/Pauloh7/sentinela-editais/tree/dados), de onde a execução seguinte lê a estrutura e os totais anteriores;
+- as respostas brutas e o `editais.jsonl` ficam como artefato da execução no Actions por 90 dias;
+- a execução fica vermelha quando alguma cidade termina `erro` ou `suspeito`, e o GitHub avisa o dono do repositório; falha do PNCP é só aviso, porque o PNCP não entra no veredito.
+
+Antes de agendar, uma sonda em 19/12/2026 conferiu que uma máquina do GitHub (nos Estados Unidos) recebe as mesmas respostas que uma máquina no Brasil: robots.txt, primeira página da listagem e CSV dos 11 portais.
+
 ## Vereditos
 
 Cada cidade termina com um de quatro resultados. Nenhum é dado por omissão.

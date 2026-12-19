@@ -1,6 +1,7 @@
 # sentinela-editais
 
 [![CI](https://github.com/Pauloh7/sentinela-editais/actions/workflows/ci.yml/badge.svg)](https://github.com/Pauloh7/sentinela-editais/actions/workflows/ci.yml)
+[![Daily collection](https://github.com/Pauloh7/sentinela-editais/actions/workflows/coleta.yml/badge.svg)](https://github.com/Pauloh7/sentinela-editais/actions/workflows/coleta.yml)
 
 A scraper for public procurement notices from Brazilian city halls that only says "it worked" when it can prove it.
 
@@ -28,6 +29,17 @@ Each run writes to `data/execucoes/<timestamp>/`:
 - `resultado.json` and `painel.html`, with each city's verdict and findings.
 
 The panel of the latest run is also copied to `data/painel.html`.
+
+## Scheduled collection
+
+[`.github/workflows/coleta.yml`](.github/workflows/coleta.yml) runs the full collection every day at 06:00 (Brasília time) on GitHub Actions:
+
+- the latest panel is published at **https://pauloh7.github.io/sentinela-editais/** (in Portuguese, like the rest of the output);
+- each run's `resultado.json` and panel are committed to the [`dados`](https://github.com/Pauloh7/sentinela-editais/tree/dados) branch, which is where the next run reads the previous structure and totals from;
+- the raw responses and `editais.jsonl` are kept as an artifact of the workflow run for 90 days;
+- the run turns red when any city ends `erro` or `suspeito`, so GitHub notifies the owner; a PNCP failure is only a warning, since the PNCP does not count towards the verdict.
+
+Before scheduling, a probe on Dec 19, 2026 checked that a GitHub runner (in the United States) gets the same answers as a machine in Brazil: robots.txt, the first listing page and the CSV of all 11 portals.
 
 ## Verdicts
 
