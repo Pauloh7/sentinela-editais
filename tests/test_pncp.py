@@ -108,6 +108,7 @@ def test_compras_do_orgao_trata_204_429_e_outro_orgao() -> None:
                         "processo": "104/2026",
                         "modalidadeNome": "Pregão - Eletrônico",
                         "orgaoEntidade": {"cnpj": "1"},
+                        "usuarioNome": "Compras.gov.br",
                     },
                     {"numeroControlePNCP": "b", "orgaoEntidade": {"cnpj": "2"}},
                 ],
@@ -119,6 +120,7 @@ def test_compras_do_orgao_trata_204_429_e_outro_orgao() -> None:
         compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
     assert [c.numero for c in compras] == [(83, 2026)]
     assert compras[0].processo == (104, 2026)
+    assert compras[0].sistema == "Compras.gov.br"
     assert falhas == ["registro de outro órgão: b"]
     assert chamadas.count(6) == 2
 

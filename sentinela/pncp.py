@@ -116,6 +116,8 @@ class Compra:
     objeto: str
     data_publicacao: str
     processo_texto: str = ""
+    sistema: str = ""
+    """Sistema que enviou a compra ao PNCP (``usuarioNome``): mostra onde a prefeitura publica a licitação."""
 
 
 @dataclass
@@ -278,6 +280,7 @@ def compras_de_registros(cnpj: str, registros: list[dict[str, Any]]) -> tuple[li
                 objeto=(registro.get("objetoCompra") or "")[:200],
                 data_publicacao=registro.get("dataPublicacaoPncp", ""),
                 processo_texto=str(registro.get("processo") or ""),
+                sistema=str(registro.get("usuarioNome") or ""),
             )
         )
     return compras, falhas

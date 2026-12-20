@@ -81,6 +81,21 @@ def resumo_cruzamento(cruzamento: dict[str, Any]) -> list[str]:
     return [f"compras: {cruzamento['compras']}"] + [f"{texto}: {qtde}" for qtde, texto in grupos if qtde]
 
 
+def sistemas_de_origem(compras: list[dict[str, Any]]) -> str:
+    """Conta os sistemas que enviaram as compras ao PNCP, do mais frequente ao menos.
+
+    Quando as licitações com disputa não estão no portal, o sistema de origem diz onde a prefeitura as publica.
+
+    Args:
+        compras: Compras do bloco ``pncp`` do resultado.
+
+    Returns:
+        ``"Sistema A (3), Sistema B (1)"``; compras sem sistema (resultados antigos) contam como "não informado".
+    """
+    contagem = Counter(c.get("sistema") or "não informado" for c in compras)
+    return ", ".join(f"{sistema} ({qtde})" for sistema, qtde in sorted(contagem.items(), key=lambda i: (-i[1], i[0])))
+
+
 def situacao_pncp(cruzamento: dict[str, Any] | None, consultado: bool) -> str:
     """Resume numa linha o cruzamento de uma cidade com o PNCP.
 
@@ -205,15 +220,18 @@ def gerar_painel(execucao: dict[str, Any], com_lista: bool = False) -> str:
         cruzamento = cidade.get("pncp")
         pncp = _celula(situacao_pncp(cruzamento, consultado))
         if consultado and cruzamento is not None and not cruzamento["falhas"]:
-            competitivas = "".join(
-                f"<li>{_celula(c['modalidade'])} {_numero(c['numero'])}, "
-                f"processo {_celula(c.get('processo_texto') or _numero(c['processo']))}, "
-                f"publicado em {_celula(c['data_publicacao'][:10])}: {_celula(c['objeto'][:90])}</li>"
-                for c in cruzamento["ausentes"]
-                if c["modalidade"].startswith(PREFIXOS_COMPETITIVOS)
-            )
-            if competitivas:
-                pncp += f"<ul>{competitivas}</ul>"
+            nao_achadas = [c for c in cruzamento["ausentes"] if c["modalidade"].startswith(PREFIXOS_COMPETITIVOS)]
+            if nao_achadas:
+                itens = "".join(
+                    f"<li>{_celula(c['modalidade'])} {_numero(c['numero'])}, "
+                    f"processo {_celula(c.get('processo_texto') or _numero(c['processo']))}, "
+                    f"publicado em {_celula(c['data_publicacao'][:10])}: {_celula(c['objeto'][:90])}</li>"
+                    for c in nao_achadas
+                )
+                pncp += (
+                    f"<br>Não achadas com disputa, enviadas ao PNCP por: {_celula(sistemas_de_origem(nao_achadas))}"
+                    f"<ul>{itens}</ul>"
+                )
         achados = "".join(
             f"<li><b>{_celula(ROTULO_GRAVIDADE.get(a['gravidade'], a['gravidade']))}</b> "
             f"[{_celula(a['regra'])}] {_celula(a['detalhe'])}</li>"

@@ -126,3 +126,50 @@ def test_linha_de_comando_sem_falha_mostra_os_grupos(capsys: pytest.CaptureFixtu
     """Sem falha, o terminal mostra o mesmo resumo do painel, numa linha."""
     _imprimir_pncp(_cruzamento(compras=3, casadas=3, falhas=[]), consultado=True)
     assert capsys.readouterr().out == "    PNCP: compras: 3; achadas pelo número e processo: 3\n"
+
+
+def _ausente(numero: int, modalidade: str, sistema: str | None) -> dict[str, Any]:
+    """Uma compra do PNCP que não está no portal, como gravada em ``resultado.json``.
+
+    Args:
+        numero: Número da compra.
+        modalidade: Modalidade no PNCP.
+        sistema: Sistema que enviou a compra ao PNCP; ``None`` imita resultado gravado antes do campo existir.
+
+    Returns:
+        A compra.
+    """
+    compra: dict[str, Any] = {
+        "numero_controle": f"03342938000188-1-{numero:06d}/2026", "numero": [numero, 2026],
+        "processo": [numero + 100, 2026], "modalidade": modalidade, "objeto": "obra",
+        "data_publicacao": "2026-11-03T10:09:37", "processo_texto": f"{numero + 100}/2026",
+    }
+    if sistema is not None:
+        compra["sistema"] = sistema
+    return compra
+
+
+def test_nao_achadas_com_disputa_mostram_o_sistema_de_origem() -> None:
+    """O painel conta as não achadas com disputa por sistema de origem; dispensa não entra na contagem.
+
+    Os nomes imitam o campo ``usuarioNome`` do ``pncp.json.gz`` de Inocência na execução 20261220T083545.
+    """
+    cruzamento = _cruzamento(4, 0, [])
+    cruzamento["ausentes"] = [
+        _ausente(1, "Concorrência - Eletrônica", "AZ INFORMATICA LTDA"),
+        _ausente(2, "Pregão - Eletrônico", "AZ INFORMATICA LTDA"),
+        _ausente(3, "Pregão - Eletrônico", "Licitar Digital"),
+        _ausente(4, "Dispensa", "Fiorilli Software"),
+    ]
+    cruzamento["ausentes_competitivas"] = 3
+    pagina = gerar_painel(_execucao(cruzamento, consultado=True))
+    assert "enviadas ao PNCP por: AZ INFORMATICA LTDA (2), Licitar Digital (1)<ul>" in pagina
+    assert "Fiorilli" not in pagina
+
+
+def test_resultado_antigo_sem_sistema_nao_quebra_o_painel() -> None:
+    """Resultado gravado antes do campo ``sistema`` mostra "não informado" em vez de falhar."""
+    cruzamento = _cruzamento(1, 0, [])
+    cruzamento["ausentes"] = [_ausente(1, "Pregão - Eletrônico", None)]
+    cruzamento["ausentes_competitivas"] = 1
+    assert "enviadas ao PNCP por: não informado (1)" in gerar_painel(_execucao(cruzamento, consultado=True))
