@@ -14,7 +14,9 @@ concurrency:
 jobs:
   coleta:
     runs-on: ubuntu-latest
-    timeout-minutes: 45  # a full run took 8.5 minutes on a local machine on Dec 20, 2026; raise it with the cities
+    # On Dec 20, 2026, 11 cities took 9 minutes, bound by the PNCP: about 50 s per city (20 requests 2.5 s apart),
+    # one city at a time. With 75 cities that is about 61 minutes; the portals, 4 at a time, about 35.
+    timeout-minutes: 120
     permissions:
       contents: write
       pages: write

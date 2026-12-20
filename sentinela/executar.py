@@ -20,7 +20,6 @@ import gzip
 import json
 import socket
 import traceback
-import unicodedata
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -38,6 +37,7 @@ from sentinela.modelos import Achado, Edital, Veredito
 from sentinela.novidades import comparar_cidade, gravar_base, ler_base, resumo, serializar
 from sentinela.painel import gerar_painel, situacao_pncp
 from sentinela.pncp import Medicao, compras_de_registros, cruzar, orgaos_do_municipio, registros_do_orgao
+from sentinela.texto import slug
 from sentinela.verificacao import verificar_cidade
 
 FUSO = timezone(timedelta(hours=-3))
@@ -64,19 +64,6 @@ def _execucao_anterior(pasta_dados: Path, atual: str) -> dict[str, dict[str, Any
         return {}
     dados = json.loads((pastas[-1] / "resultado.json").read_text(encoding="utf-8"))
     return {c["cidade"]: c for c in dados["cidades"]}
-
-
-def _slug(nome: str) -> str:
-    """Nome de pasta para uma cidade.
-
-    Args:
-        nome: Nome da cidade.
-
-    Returns:
-        O nome em minúsculas, sem acentos nem espaços.
-    """
-    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode("ascii")
-    return "".join(ch for ch in sem_acento.lower() if ch.isalnum())
 
 
 ARQUIVO_PNCP = "pncp.json.gz"
@@ -271,7 +258,7 @@ def _coletar_servidor(cidades: list[dict[str, Any]], pasta_execucao: Path) -> di
     for cidade in cidades:
         inicio = datetime.now(FUSO)
         try:
-            coleta = coletar_cidade(cidade["host"], pasta_execucao / _slug(cidade["nome"]))
+            coleta = coletar_cidade(cidade["host"], pasta_execucao / slug(cidade["nome"]))
         except Exception as erro:
             traceback.print_exc()
             detalhe = f"falha inesperada na coleta: {type(erro).__name__}: {erro}"
@@ -328,7 +315,7 @@ def coletar(
         if com_pncp:
             for cidade in cidades:
                 if cidade.get("cnpj"):
-                    arquivo_pncp = pasta_execucao / _slug(cidade["nome"]) / ARQUIVO_PNCP
+                    arquivo_pncp = pasta_execucao / slug(cidade["nome"]) / ARQUIVO_PNCP
                     futuros_pncp[cidade["nome"]] = executor_pncp.submit(
                         _baixar_pncp, str(cidade["cnpj"]), inicio, fim, arquivo_pncp
                     )
@@ -365,7 +352,7 @@ def coletar(
             }
             if nome in futuros_pncp:
                 futuros_pncp[nome].result()
-                arquivo_pncp = pasta_execucao / _slug(nome) / ARQUIVO_PNCP
+                arquivo_pncp = pasta_execucao / slug(nome) / ARQUIVO_PNCP
                 registro["pncp"] = _cruzamento(resultado.editais, arquivo_pncp)
                 registro["pncp_consultas"] = _consultas_pncp(arquivo_pncp)
             registro["pncp_falhas_seguidas"] = _falhas_seguidas(
@@ -426,7 +413,7 @@ def reverificar(pasta_execucao: Path, pasta_dados: Path) -> None:
     with (pasta_execucao / "editais.jsonl").open("w", encoding="utf-8") as saida_editais:
         for registro in dados["cidades"]:
             nome = registro["cidade"]
-            coleta = ler_guardados(pasta_execucao / _slug(nome), registro["host"])
+            coleta = ler_guardados(pasta_execucao / slug(nome), registro["host"])
             da_rede = [
                 Achado(Veredito(a["gravidade"]), a["regra"], a["detalhe"])
                 for a in registro["achados"]
@@ -442,7 +429,7 @@ def reverificar(pasta_execucao: Path, pasta_dados: Path) -> None:
                 total_anterior=previo.get("total_informado"),
                 achados_coleta=da_rede + coleta.achados,
             )
-            arquivo_pncp = pasta_execucao / _slug(nome) / ARQUIVO_PNCP
+            arquivo_pncp = pasta_execucao / slug(nome) / ARQUIVO_PNCP
             if arquivo_pncp.exists():
                 registro["pncp"] = _cruzamento(resultado.editais, arquivo_pncp)
             registro.update(
@@ -483,7 +470,7 @@ def baixar_pncp_da_execucao(pasta_execucao: Path, arquivo_cidades: Path) -> None
         if not cnpj:
             continue
         print(f"[{datetime.now(FUSO):%H:%M:%S}] PNCP {registro['cidade']}", flush=True)
-        arquivo = pasta_execucao / _slug(registro["cidade"]) / ARQUIVO_PNCP
+        arquivo = pasta_execucao / slug(registro["cidade"]) / ARQUIVO_PNCP
         _baixar_pncp(str(cnpj), inicio, fim, arquivo)
         conteudo = json.loads(gzip.decompress(arquivo.read_bytes()).decode("utf-8"))
         falhas = conteudo["falhas"]

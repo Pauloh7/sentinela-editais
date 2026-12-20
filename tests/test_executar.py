@@ -292,12 +292,12 @@ def test_segunda_execucao_compara_com_a_primeira(tmp_path: Path, portais: Contad
     dados = tmp_path / "data"
     primeira = executar.coletar(cidades, dados, None, com_pncp=False, simultaneos=1)
     assert _ler(primeira)[0]["cidades"][0]["novidades"]["motivo"] == "sem coleta aprovada anterior"
-    linhas = (dados / "editais.jsonl").read_text(encoding="utf-8").splitlines()
+    linhas = (dados / "editais" / "lenta.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(linhas) == 1
     base = json.loads(linhas[0])
     alterada = {**base, "situacao": "Suspenso", "id_portal": base["id_portal"]}
     removida = {**base, "id_portal": 999999}
-    (dados / "editais.jsonl").write_text(
+    (dados / "editais" / "lenta.jsonl").write_text(
         json.dumps(alterada, ensure_ascii=False) + "\n" + json.dumps(removida, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )

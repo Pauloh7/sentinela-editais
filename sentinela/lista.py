@@ -1,7 +1,8 @@
 """Página e CSV com todos os editais da base; a página filtra por cidade, modalidade, situação e texto.
 
-Os dois saem da base das novidades (``editais.jsonl`` e ``editais_base.json`` na pasta de dados): para cada cidade,
-os editais da última coleta aprovada. Os dados vão dentro do próprio HTML, para a página abrir também direto do disco.
+Os dois saem da base das novidades (``editais/<cidade>.jsonl`` e ``editais_base.json`` na pasta de dados): para cada
+cidade, os editais da última coleta aprovada. Os dados vão dentro do próprio HTML, para a página abrir também direto
+do disco.
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ def _linha(edital: dict[str, Any], host: str | None) -> list[Any]:
     """Os campos de um edital na ordem de ``COLUNAS``.
 
     Args:
-        edital: Edital como gravado no ``editais.jsonl``.
+        edital: Edital como gravado na base das novidades.
         host: URL base do portal da cidade, ou ``None`` se a cidade saiu do arquivo de cidades.
 
     Returns:
@@ -80,7 +81,7 @@ def _linha_csv(edital: dict[str, Any], host: str | None, execucao: str) -> list[
     """Os campos de um edital na ordem de ``COLUNAS_CSV``.
 
     Args:
-        edital: Edital como gravado no ``editais.jsonl``.
+        edital: Edital como gravado na base das novidades.
         host: URL base do portal da cidade, ou ``None`` se a cidade saiu do arquivo de cidades.
         execucao: Execução de onde vem o edital.
 

@@ -1,7 +1,7 @@
 """Novidades de cada cidade desde a última coleta aprovada: editais novos, alterados e removidos.
 
-A base de comparação fica em dois arquivos na pasta de dados: ``editais.jsonl``, com os editais da última coleta
-aprovada de cada cidade, e ``editais_base.json``, com a execução de onde veio a lista de cada cidade. Só uma coleta
+A base de comparação fica na pasta de dados: ``editais/<cidade>.jsonl``, um arquivo por cidade com os editais da
+última coleta aprovada dela, e ``editais_base.json``, com a execução de onde veio a lista de cada cidade. Só uma coleta
 com veredito ``ok`` ou ``vazio_confirmado`` é comparada e substitui a base da cidade: as outras podem ter lido só
 parte da listagem, e cada edital que faltasse sairia como removido. Nesses casos a cidade fica "não comparada" e a
 base dela continua a anterior.
@@ -15,10 +15,20 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-ARQUIVO_EDITAIS = "editais.jsonl"
-"""Editais da última coleta aprovada de cada cidade, um por linha, na pasta de dados."""
+from sentinela.texto import slug
+
+PASTA_EDITAIS = "editais"
+"""Pasta, na pasta de dados, com um ``<cidade>.jsonl`` por cidade: os editais da última coleta aprovada, um por linha.
+
+Um arquivo por cidade deixa cada um pequeno e mantém no git o mesmo conteúdo para a cidade que não mudou. O arquivo
+único tinha 5.952.886 bytes com 8.564 editais em 20/12/2026; as 12 cidades do arquivo e as 63 candidatas aprovadas
+naquele dia somam uns 85 mil editais, e na mesma proporção ele passaria dos 50 MiB a partir dos quais o GitHub
+avisa no push.
+"""
+ARQUIVO_EDITAIS_ANTIGO = "editais.jsonl"
+"""Arquivo único da base, de antes de ``PASTA_EDITAIS``: lido se a pasta não existe e apagado na gravação seguinte."""
 ARQUIVO_BASE = "editais_base.json"
-"""Cidade → execução de onde vieram os editais dela em ``ARQUIVO_EDITAIS``."""
+"""Cidade → execução de onde vieram os editais dela."""
 VEREDITOS_COMPARAVEIS = frozenset({"ok", "vazio_confirmado"})
 """Vereditos em que a listagem foi lida inteira e conferida."""
 CAMPOS_COMPARADOS = ("titulo", "descricao", "situacao", "restrito", "valor_estimado", "valor_homologado")
@@ -64,8 +74,36 @@ class Novidades:
     removidos: list[dict[str, Any]] = field(default_factory=list)
 
 
+def arquivo_da_cidade(pasta_dados: Path, cidade: str) -> Path:
+    """Arquivo da base de uma cidade.
+
+    Args:
+        pasta_dados: Pasta ``data``.
+        cidade: Nome da cidade.
+
+    Returns:
+        ``<pasta_dados>/editais/<slug da cidade>.jsonl``.
+    """
+    return pasta_dados / PASTA_EDITAIS / f"{slug(cidade)}.jsonl"
+
+
+def _ler_linhas(arquivo: Path) -> list[dict[str, Any]]:
+    """Lê um arquivo JSON Lines.
+
+    Args:
+        arquivo: Arquivo com um edital por linha.
+
+    Returns:
+        Os editais, na ordem do arquivo.
+    """
+    with arquivo.open(encoding="utf-8") as linhas:
+        return [json.loads(linha) for linha in linhas if linha.strip()]
+
+
 def ler_base(pasta_dados: Path) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
     """Lê a base de comparação da pasta de dados.
+
+    Lê ``editais/<cidade>.jsonl`` de cada cidade de ``editais_base.json``; sem a pasta, lê o arquivo único antigo.
 
     Args:
         pasta_dados: Pasta ``data``.
@@ -73,17 +111,30 @@ def ler_base(pasta_dados: Path) -> tuple[dict[str, list[dict[str, Any]]], dict[s
     Returns:
         Cidade → editais da base (na ordem gravada) e cidade → execução de origem. Vazios se não houver base.
         Cidade com origem e sem nenhum edital (lista vazia confirmada) tem base vazia, não ausente.
+
+    Raises:
+        FileNotFoundError: Se uma cidade com origem não tem arquivo na pasta (a base dela sumiu e todos os editais
+            sairiam como novos).
+        ValueError: Se um arquivo de cidade traz edital de outra cidade.
     """
-    arquivo, arquivo_base = pasta_dados / ARQUIVO_EDITAIS, pasta_dados / ARQUIVO_BASE
-    if not arquivo.exists() or not arquivo_base.exists():
+    arquivo_base, pasta = pasta_dados / ARQUIVO_BASE, pasta_dados / PASTA_EDITAIS
+    antigo = pasta_dados / ARQUIVO_EDITAIS_ANTIGO
+    if not arquivo_base.exists() or not (pasta.is_dir() or antigo.exists()):
         return {}, {}
     origem: dict[str, str] = json.loads(arquivo_base.read_text(encoding="utf-8"))
     editais: dict[str, list[dict[str, Any]]] = {cidade: [] for cidade in origem}
-    with arquivo.open(encoding="utf-8") as linhas:
-        for linha in linhas:
-            if linha.strip():
-                edital = json.loads(linha)
-                editais.setdefault(edital["cidade"], []).append(edital)
+    if not pasta.is_dir():
+        for edital in _ler_linhas(antigo):
+            editais.setdefault(edital["cidade"], []).append(edital)
+        return editais, origem
+    for cidade in origem:
+        arquivo = arquivo_da_cidade(pasta_dados, cidade)
+        if not arquivo.exists():
+            raise FileNotFoundError(f"base de {cidade} sem arquivo: {arquivo}")
+        editais[cidade] = _ler_linhas(arquivo)
+        outras = {e.get("cidade") for e in editais[cidade]} - {cidade}
+        if outras:
+            raise ValueError(f"{arquivo} traz editais de outra cidade: {sorted(map(str, outras))}")
     return editais, origem
 
 
@@ -186,7 +237,8 @@ def gravar_base(
 ) -> None:
     """Grava a nova base: a coleta atual das cidades aprovadas e a base anterior das outras.
 
-    Cidade que saiu do arquivo de cidades sai da base. A ordem segue ``cidades``.
+    Cidade que saiu do arquivo de cidades sai da base, e o arquivo dela é apagado; o arquivo único antigo também.
+    Os arquivos são gravados em temporários e só trocados depois que todos foram escritos.
 
     Args:
         pasta_dados: Pasta ``data``.
@@ -194,25 +246,42 @@ def gravar_base(
         vereditos: Cidade → veredito da execução atual.
         atuais: Cidade → editais da execução atual.
         execucao: Identificador da execução atual.
+
+    Raises:
+        ValueError: Se duas cidades dariam o mesmo nome de arquivo.
     """
     base, origem = ler_base(pasta_dados)
     nova_origem: dict[str, str] = {}
-    pasta_dados.mkdir(parents=True, exist_ok=True)
-    temporario = pasta_dados / f"{ARQUIVO_EDITAIS}.tmp"
-    with temporario.open("w", encoding="utf-8", newline="\n") as saida:
-        for cidade in cidades:
-            if vereditos.get(cidade) in VEREDITOS_COMPARAVEIS:
-                editais, nova_origem[cidade] = atuais.get(cidade, []), execucao
-            elif cidade in origem:
-                editais, nova_origem[cidade] = base.get(cidade, []), origem[cidade]
-            else:
-                continue
+    novas: dict[Path, list[dict[str, Any]]] = {}
+    for cidade in cidades:
+        if vereditos.get(cidade) in VEREDITOS_COMPARAVEIS:
+            editais, nova_origem[cidade] = atuais.get(cidade, []), execucao
+        elif cidade in origem:
+            editais, nova_origem[cidade] = base.get(cidade, []), origem[cidade]
+        else:
+            continue
+        arquivo = arquivo_da_cidade(pasta_dados, cidade)
+        if arquivo in novas:
+            raise ValueError(f"duas cidades com o mesmo arquivo de base: {arquivo.name}")
+        novas[arquivo] = [{**edital, "cidade": cidade} for edital in editais]
+    pasta = pasta_dados / PASTA_EDITAIS
+    pasta.mkdir(parents=True, exist_ok=True)
+    temporarios: list[tuple[Path, Path]] = []
+    for arquivo, editais in novas.items():
+        temporario = arquivo.with_name(f"{arquivo.name}.tmp")
+        with temporario.open("w", encoding="utf-8", newline="\n") as saida:
             for edital in editais:
-                saida.write(json.dumps({**edital, "cidade": cidade}, ensure_ascii=False) + "\n")
-    temporario.replace(pasta_dados / ARQUIVO_EDITAIS)
+                saida.write(json.dumps(edital, ensure_ascii=False) + "\n")
+        temporarios.append((temporario, arquivo))
+    for temporario, arquivo in temporarios:
+        temporario.replace(arquivo)
     (pasta_dados / ARQUIVO_BASE).write_text(
         json.dumps(nova_origem, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
+    for arquivo in pasta.glob("*.jsonl"):
+        if arquivo not in novas:
+            arquivo.unlink()
+    (pasta_dados / ARQUIVO_EDITAIS_ANTIGO).unlink(missing_ok=True)
 
 
 def resumo(novidades: dict[str, Any]) -> str:

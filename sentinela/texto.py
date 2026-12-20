@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _ESPACOS = re.compile(r"\s+")
 _CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -51,3 +52,16 @@ def numero_e_ano(texto: str | None) -> tuple[int, int] | None:
         return None
     numero, ano = achados[0]
     return int(numero.replace(".", "")), int(ano)
+
+
+def slug(nome: str) -> str:
+    """Nome de arquivo ou pasta para uma cidade.
+
+    Args:
+        nome: Nome da cidade.
+
+    Returns:
+        O nome em minúsculas, sem acentos nem espaços.
+    """
+    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode("ascii")
+    return "".join(ch for ch in sem_acento.lower() if ch.isalnum())
