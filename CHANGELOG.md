@@ -1,0 +1,42 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/). The command line, the files a run writes (`result.json`, `notices.jsonl`, the baselines) and their [JSON Schemas](sentinela/schemas/) are the public interface.
+
+## [0.2.0] - unreleased
+
+### Added
+
+- Second portal vendor: the Assesi municipal sites (`portal: assesi` in `cities.yaml`). Three independent counts per page (rows, detail links, TCE-PB microdata), the JSON export of the whole list as the second reading, matched item by item, and `confirmed_empty` only with the site's own message and an empty export. Five city halls in the daily run (Tartarugalzinho, Tacima, Serraria, Riachão and Canindé).
+- PNCP records kept between runs in `data/pncp/`, with one query per state for the missing days instead of 60 days per city again. Checked against the per-CNPJ query on real data for 17 cities of SP and 9 of MG before the change.
+- The PNCP cross-check of Assesi cities, by number/year and method family.
+- `sentinela dataset`: `notices.parquet` with typed columns (timestamps, `decimal(15, 2)`), published on the site.
+- JSON Schemas of `result.json` and of each line of `notices.jsonl`, shipped with the package.
+- `sentinela coverage`: how many of the purchases each city hall sent to the PNCP its portal lists, and [the report of Dec 20, 2026](docs/pncp-coverage.md).
+- `sentinela metrics` and the cost of each run in `result.json` (requests and seconds per city, for the portals and the PNCP).
+- `--log-format json`, one JSON object per log line.
+- The `sentinela` command (`pip install .`), a Dockerfile and pre-commit hooks.
+- [Design notes](docs/design.md): the decisions, their trade-offs, failure modes and scale.
+
+### Changed
+
+- The PNCP window ends the day before the run, so a day is read only once it is over.
+- A PNCP answer without `totalRegistros`, or with fewer distinct records than it states, is a failure.
+- The CSV reader checks the shape of each column, so a cut file can no longer be read with shifted columns (found by a Hypothesis property test).
+- ruff replaces flake8; CI also checks formatting, coverage (at least 85%) and the Docker image.
+
+### Fixed
+
+- `reverify` listed the "no page read" finding twice.
+
+## [0.1.0] - 2026-12-20
+
+The first version: Instar portals, verified by the HTML listing, the CSV of each page and the PNCP.
+
+- Four verdicts from positive evidence (`ok`, `confirmed_empty`, `suspicious`, `error`), with raw responses stored for `reverify`.
+- Daily collection on GitHub Actions for 32 city halls, a public panel, a list of every notice with filters, a CSV and an Atom feed of what changed.
+- What changed since each city's last approved collection, with baselines on the `dados` branch.
+- Up to four portals at a time, never two on the same server; robots.txt and a pause between requests.
+- `candidates` to find and test new cities from Querido Diário.
+
+[0.2.0]: https://github.com/Pauloh7/sentinela-editais/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Pauloh7/sentinela-editais/releases/tag/v0.1.0

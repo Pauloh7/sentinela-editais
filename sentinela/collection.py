@@ -35,7 +35,7 @@ from sentinela.instar import (
 )
 from sentinela.models import CsvRow, Finding, ParsedPage, Verdict
 
-USER_AGENT = "sentinela-editais/0.1 (portfolio project; collecting public data)"
+USER_AGENT = "sentinela-editais/0.2 (portfolio project; collecting public data)"
 DEFAULT_PAUSE = 2.0
 """Seconds between two requests to the same portal."""
 
