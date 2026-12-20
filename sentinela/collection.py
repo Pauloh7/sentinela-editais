@@ -16,6 +16,7 @@ import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import TypeVar
 from urllib.parse import urlparse
@@ -174,7 +175,7 @@ def collect_city(
                 if page_number > 1:
                     time.sleep(pause)
                 response = _with_retry(
-                    lambda: _download(client, url), pause, collection.findings, f"page {page_number}"
+                    partial(_download, client, url), pause, collection.findings, f"page {page_number}"
                 )
                 _store(folder, f"page_{page_number:03d}.html", response.content)
                 page = read_page(response.text, url, page_number)
@@ -189,7 +190,7 @@ def collect_city(
             try:
                 time.sleep(pause)
                 csv_response = _with_retry(
-                    lambda: _download(client, csv_url), pause, collection.findings, f"CSV of page {page_number}"
+                    partial(_download, client, csv_url), pause, collection.findings, f"CSV of page {page_number}"
                 )
                 _store(folder, f"csv_{page_number:03d}.csv", csv_response.content)
                 collection.csvs.append(read_csv(csv_response.content))
