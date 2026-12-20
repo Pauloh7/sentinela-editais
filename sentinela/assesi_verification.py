@@ -10,6 +10,7 @@ export. Anything else is ``error``, or ``suspicious`` when the listing structure
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 
 from sentinela.assesi import EMPTY_MESSAGE, ExportRow, notice_key
@@ -19,6 +20,9 @@ from sentinela.verification import MIN_FOR_DROP, NO_PAGE_READ, SUSPICIOUS_DROP
 
 REQUIRED_FIELDS = ("Modalidade", "Nº Processo", "Objeto", "Situação", "Publicação")
 """Fields every notice had on 2026-12-20; an empty one means the column moved or the row was cut."""
+DATE_FIELDS = ("Publicação", "Abertura", "Data situação")
+"""Fields that hold a date; each is ``dd/mm/yyyy`` or empty, anything else is an error."""
+DATE = re.compile(r"^(\d{2}/\d{2}/\d{4})?$")
 EXAMPLES = 5
 """Examples quoted in a finding."""
 
@@ -143,7 +147,7 @@ def _contract_findings(notices: list[Notice]) -> list[Finding]:
         notices: Notices of every page.
 
     Returns:
-        ``error`` for a required field empty, ``suspicious`` for an unknown label.
+        ``error`` for a required field empty or a date in another format, ``suspicious`` for an unknown label.
     """
     findings: list[Finding] = []
     for label in REQUIRED_FIELDS:
@@ -154,6 +158,11 @@ def _contract_findings(notices: list[Notice]) -> list[Finding]:
                     Verdict.ERROR, "contract", f"{label} empty in {len(missing)} notice(s), e.g. {missing[:EXAMPLES]}"
                 )
             )
+    for label in DATE_FIELDS:
+        odd = [notice.fields[label] for notice in notices if not DATE.match(notice.fields.get(label, ""))]
+        if odd:
+            detail = f"{label} not dd/mm/yyyy in {len(odd)} notice(s), e.g. {odd[:EXAMPLES]}"
+            findings.append(Finding(Verdict.ERROR, "contract", detail))
     unknown = sorted({label for notice in notices for label in notice.unknown_labels})
     if unknown:
         findings.append(Finding(Verdict.SUSPICIOUS, "contract", f"labels not seen before: {unknown}"))

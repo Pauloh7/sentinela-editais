@@ -50,6 +50,10 @@ EXPORT_KEYS = ("Número", "Modalidade", "Publicação", "Objeto", "Abertura", "S
 """Keys every item of the JSON export had on 2026-12-20 (with ``Valor estimado``, ``Tipo``, ``Justificativa`` and
 ``Secretaria``)."""
 
+NO_DATE = "31/12/1969"
+"""What the listing shows for a notice without an opening date: the Unix epoch (1970-01-01 00:00 UTC) in Brasília
+time. The export leaves the same field empty (Riachão, 24 of 286 notices, 2026-12-20), so the reader does too."""
+
 _TOTAL = re.compile(r"Foram encontradas\s+(\d+)\s+registros?")
 _DETAIL = re.compile(r"licitacaolista\?id=(\d+)")
 _PAGE_LINK = re.compile(r"[?&]pagina=(\d+)")
@@ -111,6 +115,8 @@ def _row(row: Selector, host: str) -> tuple[Notice | None, list[str]]:
     for cell in row.xpath("./td[@data-title]"):
         label = normalize(cell.attrib.get("data-title"))
         fields[label] = normalize(" ".join(cell.xpath(".//text()").getall()))
+    if fields.get("Abertura") == NO_DATE:
+        fields["Abertura"] = ""
     links = {int(i) for i in _DETAIL.findall(" ".join(row.xpath(".//a/@href").getall()))}
     if len(links) != 1:
         return None, [f"row with {len(links)} detail links: {fields.get('Nº Processo', '?')}"]

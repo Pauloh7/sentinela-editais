@@ -289,3 +289,30 @@ def test_unknown_portal_in_the_cities_file_is_refused() -> None:
     """A typo in ``portal:`` stops the run instead of reading the site as Instar."""
     with pytest.raises(ValueError, match="unknown portal"):
         portals.portal_of({"name": "X", "portal": "asessi"})
+
+
+def _riachao() -> tuple[list[bytes], bytes]:
+    """The 15 pages of Riachão (PB) collected on 2026-12-20 and its export: 286 notices, 24 without opening date."""
+    return [_fixture(f"riachao_p{n}.html") for n in range(1, 16)], _fixture("riachao_export.json")
+
+
+def test_opening_shown_as_the_unix_epoch_is_an_empty_date(tmp_path: Path) -> None:
+    """Riachão shows "31/12/1969" where the export has no opening date: the two readings agree on an empty date."""
+    pages, export = _riachao()
+    result = _collect(tmp_path, pages, export)
+    assert (result.verdict, result.extracted_count, result.findings) == (Verdict.OK, 286, [])
+    assert sum(1 for n in result.notices if n.fields["Abertura"] == "") == 24
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (r"(<td data-title='Abertura'[^>]*>\s*)\d{2}/\d{2}/\d{4}", r"\g<1>31/12/1970"),
+        (r"(<td data-title='Abertura'[^>]*>\s*)\d{2}/\d{2}/\d{4}", r"\g<1>31/12/1969"),
+        (r"(<td data-title='Publicação'[^>]*>\s*)\d{2}/\d{2}/\d{4}", r"\g<1>2026-12-01"),
+    ],
+)
+def test_a_changed_date_is_caught(old: str, new: str, tmp_path: Path) -> None:
+    """A date the export does not have, the epoch where the export has a date, or a date in another format."""
+    pages, export = _replace_in(1, old, new)(*_riachao())
+    assert _collect(tmp_path, pages, export).verdict == Verdict.ERROR
