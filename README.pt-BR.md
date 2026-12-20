@@ -47,7 +47,7 @@ Cada cidade termina com um de quatro resultados. Nenhum é dado por omissão.
 | `suspeito` | a coleta bate, mas algo mudou ou não é conhecido: situação nova, rótulo novo, estrutura nova em relação à execução anterior, queda brusca do total |
 | `erro` | alguma prova falhou: total, paginação, contagem, CSV, contrato, robots.txt, HTTP |
 
-Uma nota (gravidade `ok`) aparece no relatório sem piorar o veredito. Só existe um tipo: título vazio, campo obrigatório ausente ou rótulo sem valor, quando o CSV da mesma sessão também vem vazio para aquele edital e o resto da linha bate. Aí é o portal que não informa. Sem essa confirmação, é erro.
+Uma nota (gravidade `ok`) aparece no relatório sem piorar o veredito. Existem dois tipos. Um é título vazio, campo obrigatório ausente ou rótulo sem valor, quando o CSV da mesma sessão também vem vazio para aquele edital e o resto da linha bate: aí é o portal que não informa, e sem essa confirmação é erro. O outro é arquivo que veio na 2ª tentativa: quando a conexão cai sem resposta do portal (fechada, recusada ou tempo esgotado), o coletor espera a pausa de sempre e tenta mais uma vez. Status HTTP, redirecionamento e conteúdo fora do formato não ganham nova tentativa, e uma segunda queda é erro.
 
 ## Regras
 

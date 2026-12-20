@@ -52,7 +52,7 @@ Each city ends with one of four results. None is given by default.
 | `suspeito` (suspicious) | the collection adds up, but something changed or is unknown: a new status, a new label, a new structure compared with the previous run, a sharp drop in the total |
 | `erro` (error) | some proof failed: total, pagination, count, CSV, contract, robots.txt, HTTP |
 
-A note (severity `ok`) shows up in the report without lowering the verdict. There is only one kind: an empty title, a missing required field or a label with no value, when the CSV from the same session is also empty for that notice and the rest of the row matches. Then it is the portal that does not provide the value. Without that confirmation, it is an error.
+A note (severity `ok`) shows up in the report without lowering the verdict. There are two kinds. One is an empty title, a missing required field or a label with no value, when the CSV from the same session is also empty for that notice and the rest of the row matches: then it is the portal that does not provide the value, and without that confirmation it is an error. The other is a file that came on the second attempt: when the connection drops with no response from the portal (closed, refused or timed out), the collector waits the usual pause and tries once more. An HTTP status, a redirect or content in the wrong format gets no second attempt, and a second drop is an error.
 
 ## Rules
 

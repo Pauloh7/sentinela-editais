@@ -6,9 +6,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import httpx
+import pytest
 
 from conftest import ler_fixture, ler_fixture_bytes
-from sentinela.coleta import coletar_cidade
+from sentinela.coleta import Coleta, coletar_cidade
 from sentinela.modelos import Veredito
 from sentinela.verificacao import verificar_cidade
 
@@ -97,3 +98,78 @@ def test_erro_de_servidor_e_erro(tmp_path: Path) -> None:
         coleta = coletar_cidade(HOST, tmp_path, pausa=0, cliente=cliente)
     resultado = verificar_cidade("X", HOST, coleta.paginas, coleta.csvs, achados_coleta=coleta.achados)
     assert resultado.veredito == Veredito.ERRO
+
+
+def _derruba(caminho: str, vezes: int) -> tuple[Callable[[httpx.Request], httpx.Response], list[str]]:
+    """Portal de Inocência em que as primeiras ``vezes`` conexões a um caminho caem sem resposta.
+
+    Reproduz a falha da coleta agendada de 19/12/2026, em que o CSV da página 14 de Candeias veio como
+    "Server disconnected without sending a response".
+
+    Args:
+        caminho: Caminho cuja conexão cai (``/csv.php``, ``/robots.txt`` ou o prefixo da listagem).
+        vezes: Quantas vezes a conexão cai antes de o portal responder.
+
+    Returns:
+        A função de resposta e a lista dos caminhos pedidos, em ordem.
+    """
+    pedidos: list[str] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(pedido.url.path)
+        if pedido.url.path.startswith(caminho) and pedidos.count(pedido.url.path) <= vezes:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.", request=pedido)
+        return _portal_inocencia(pedido)
+
+    return responder, pedidos
+
+
+def _verificar(coleta: Coleta) -> Veredito:
+    """Veredito da coleta falsa de Inocência.
+
+    Args:
+        coleta: Resultado de ``coletar_cidade``.
+
+    Returns:
+        O veredito da verificação.
+    """
+    return verificar_cidade("Inocência", HOST, coleta.paginas, coleta.csvs, achados_coleta=coleta.achados).veredito
+
+
+@pytest.mark.parametrize(
+    ("caminho", "rotulo"),
+    [("/csv.php", "CSV da página 1"), ("/portal/editais/1/", "página 1"), ("/robots.txt", "robots.txt")],
+)
+def test_queda_de_conexao_tem_uma_nova_tentativa_com_nota(tmp_path: Path, caminho: str, rotulo: str) -> None:
+    """Conexão que cai uma vez é pedida de novo; a cidade sai ``ok`` e a nota diz o que aconteceu."""
+    responder, pedidos = _derruba(caminho, vezes=1)
+    with _cliente(responder) as cliente:
+        coleta = coletar_cidade(HOST, tmp_path, pausa=0, cliente=cliente)
+    assert _verificar(coleta) == Veredito.OK
+    assert sum(p.startswith(caminho) for p in pedidos) == 2
+    assert [(a.gravidade, a.regra) for a in coleta.achados] == [(Veredito.OK, "coleta")]
+    assert coleta.achados[0].detalhe.startswith(f"{rotulo}: baixado na 2ª tentativa (Server disconnected")
+
+
+def test_queda_de_conexao_duas_vezes_e_erro(tmp_path: Path) -> None:
+    """Se a segunda tentativa também cair, não há terceira: o CSV fica sem baixar e a cidade sai com erro."""
+    responder, pedidos = _derruba("/csv.php", vezes=2)
+    with _cliente(responder) as cliente:
+        coleta = coletar_cidade(HOST, tmp_path, pausa=0, cliente=cliente)
+    assert pedidos.count("/csv.php") == 2
+    assert coleta.achados == []
+    assert _verificar(coleta) == Veredito.ERRO
+
+
+def test_status_http_nao_tem_nova_tentativa(tmp_path: Path) -> None:
+    """HTTP 500 é resposta do portal, não queda de conexão: um pedido só, e a cidade sai com erro."""
+    pedidos: list[str] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        pedidos.append(pedido.url.path)
+        return httpx.Response(500) if pedido.url.path == "/csv.php" else _portal_inocencia(pedido)
+
+    with _cliente(responder) as cliente:
+        coleta = coletar_cidade(HOST, tmp_path, pausa=0, cliente=cliente)
+    assert pedidos.count("/csv.php") == 1
+    assert _verificar(coleta) == Veredito.ERRO
