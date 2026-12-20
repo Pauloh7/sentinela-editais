@@ -1,5 +1,5 @@
 # City halls with an Instar portal and the notice module (/portal/editais/1 with the total and the CSV),
-# checked on 2026-12-18. Belford Roxo (0 notices) and Inocência (1 notice) are the cases of an empty and an
+# checked on 2026-12-18; the Assesi ones (portal: assesi) are at the end. Belford Roxo (0 notices) and Inocência (1 notice) are the cases of an empty and an
 # almost empty listing.
 #
 # ibge: the IBGE localities API.
@@ -51,3 +51,15 @@ cities:
   - {name: João Ramalho, state: SP, host: "https://www.joaoramalho.sp.gov.br", ibge: "3525607", cnpj: "46444790000103"}
   - {name: Santa Ernestina, state: SP, host: "https://www.santaernestina.sp.gov.br", ibge: "3546504", cnpj: "45374469000129"}
   - {name: Votorantim, state: SP, host: "https://www.votorantim.sp.gov.br", ibge: "3557006", cnpj: "46634051000176"}
+#
+# portal: assesi (/licitacaolista.php and its JSON export). Five sites of the 29 found on 2026-12-20,
+# collected on that day with the final code: Tartarugalzinho, Tacima, Riachão and Canindé ok (128, 3,
+# 286 and 411 notices), Serraria confirmed_empty. The CNPJ is the one in each site's footer; for Tacima,
+# Serraria, Riachão and Canindé it is also the "MUNICIPIO DE <NAME>" found on the PNCP by the IBGE code.
+# Tartarugalzinho's city hall did not show up in that search (only its health fund); the PNCP registers
+# its CNPJ as "MUNICIPIO DE TARTARUGALZINHO" (/api/pncp/v1/orgaos/23066632000153), checked on 2026-12-20.
+  - {name: Tartarugalzinho, state: AP, host: "https://www.tartarugalzinho.ap.gov.br", ibge: "1600709", cnpj: "23066632000153", portal: assesi}
+  - {name: Tacima, state: PB, host: "https://www.pmtacima.pb.gov.br", ibge: "2516409", cnpj: "08787392000192", portal: assesi}
+  - {name: Serraria, state: PB, host: "https://www.serraria.pb.gov.br", ibge: "2515906", cnpj: "08790172000118", portal: assesi}
+  - {name: Riachão, state: PB, host: "https://www.riachao.pb.gov.br", ibge: "2512747", cnpj: "01612770000158", portal: assesi}
+  - {name: Canindé, state: CE, host: "https://www.caninde.ce.gov.br", ibge: "2302800", cnpj: "07963259000187", portal: assesi}
