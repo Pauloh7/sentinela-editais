@@ -30,6 +30,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m sentinela.executar lista cidades.yaml data site    # every notice (site/editais.html and .csv)
 .venv/Scripts/python -m sentinela.executar feed data site                  # feed of what changed (site/novidades.xml)
 .venv/Scripts/python -m sentinela.executar orgaos 3502101                  # a municipality's CNPJs on the PNCP
+.venv/Scripts/python -m sentinela.executar candidatas cidades.yaml candidatas.yaml saida --limite 10   # tests new cities
 .venv/Scripts/python -m pytest
 ```
 
@@ -121,6 +122,15 @@ API behaviour, checked on Dec 18, 2026:
 - `tamanhoPagina` above 50 returns HTTP 400;
 - too many requests return HTTP 429, and the client waits and retries;
 - the same IBGE code (municipality code) returns the city hall, the city council, agencies, consortia and state bodies, so the filter is by the city hall's CNPJ.
+
+## New cities
+
+A new city comes in two steps:
+
+1. **Find.** `GITHUB_TOKEN=$(gh auth token) python scripts/candidatas_querido_diario.py candidatas.yaml` lists the city halls whose official gazette Querido Diário scrapes from an Instar portal: the scrapers that inherit from `BaseInstarSpider` carry the IBGE code and the portal's address. GitHub's code search needs a token.
+2. **Test.** `python -m sentinela.executar candidatas cidades.yaml candidatas.yaml saida` skips those already in `cidades.yaml` (same domain, with or without `www.`, or same IBGE code) and, one at a time, runs the full collection with the rules of the daily run. Only an `ok` verdict approves: `vazio_confirmado` (module without any notice), `suspeito` and `erro` are left out with the reason. For an approved city, the CNPJ is the body "MUNICIPIO DE <NAME>" that published on the PNCP with the IBGE code in 180 days, or the CNPJ in the site's footer, accepted only if the PNCP's registry of bodies has that name. The command prints the lines for `cidades.yaml` and writes `saida/candidatas.json` with every evaluation and the raw responses of each portal. The lines are not added to the file automatically: that check is manual.
+
+On Dec 20, 2026, with the first 4 Querido Diário candidates not in `cidades.yaml` (111 Instar scrapers on the `main` branch): Campo Belo (569 notices) and Carmo da Cachoeira (485) came out `ok`, with the CNPJ from the PNCP; Betim (2,432) and Carmo do Rio Claro (1,367) came out `suspeito`, with a label ("Valor Estimado", in 14 notices) and a status ("Redesignado", in 2) the reader does not know yet. Collection took 0.7 to 3.6 minutes per city.
 
 ## Mutation testing
 

@@ -25,6 +25,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m sentinela.executar lista cidades.yaml data site    # todos os editais (site/editais.html e .csv)
 .venv/Scripts/python -m sentinela.executar feed data site                  # feed das novidades (site/novidades.xml)
 .venv/Scripts/python -m sentinela.executar orgaos 3502101                  # CNPJs de um município no PNCP
+.venv/Scripts/python -m sentinela.executar candidatas cidades.yaml candidatas.yaml saida --limite 10   # testa cidades novas
 .venv/Scripts/python -m pytest
 ```
 
@@ -116,6 +117,15 @@ Comportamento da API, conferido em 18/12/2026:
 - `tamanhoPagina` acima de 50 dá HTTP 400;
 - excesso de requisições dá HTTP 429, e o cliente espera e repete;
 - o mesmo código IBGE traz prefeitura, câmara, autarquias, consórcios e órgãos estaduais, por isso o filtro é pelo CNPJ da prefeitura.
+
+## Cidades novas
+
+Uma cidade nova entra em dois passos:
+
+1. **Achar.** `GITHUB_TOKEN=$(gh auth token) python scripts/candidatas_querido_diario.py candidatas.yaml` lista as prefeituras cujo diário oficial o Querido Diário raspa num portal Instar: os raspadores que herdam de `BaseInstarSpider` trazem o código IBGE e o endereço do portal. A busca de código do GitHub exige token.
+2. **Testar.** `python -m sentinela.executar candidatas cidades.yaml candidatas.yaml saida` pula as que já estão em `cidades.yaml` (mesmo domínio, com ou sem `www.`, ou mesmo código IBGE) e, uma de cada vez, roda a coleta completa com as regras da coleta diária. Só o veredito `ok` aprova: `vazio_confirmado` (módulo sem nenhum edital), `suspeito` e `erro` ficam de fora com o motivo. Para a aprovada, o CNPJ é o órgão "MUNICIPIO DE <NOME>" que publicou no PNCP com o código IBGE em 180 dias, ou o CNPJ do rodapé do site, aceito só se o cadastro de órgãos do PNCP tiver essa razão social. O comando imprime as linhas para `cidades.yaml` e grava `saida/candidatas.json` com todas as avaliações e as respostas brutas de cada portal. As linhas não entram sozinhas no arquivo: a conferência é manual.
+
+Em 20/12/2026, com as 4 primeiras candidatas do Querido Diário fora de `cidades.yaml` (111 raspadores Instar no ramo `main`): Campo Belo (569 editais) e Carmo da Cachoeira (485) saíram `ok`, com o CNPJ do PNCP; Betim (2.432) e Carmo do Rio Claro (1.367) saíram `suspeito`, com um rótulo ("Valor Estimado", em 14 editais) e uma situação ("Redesignado", em 2) que o leitor ainda não conhece. A coleta levou de 0,7 a 3,6 minutos por cidade.
 
 ## Teste de mutação
 
