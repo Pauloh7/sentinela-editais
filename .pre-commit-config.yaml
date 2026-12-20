@@ -21,4 +21,4 @@ repos:
         name: mypy --strict
         args: []
         pass_filenames: false
-        additional_dependencies: [httpx, parsel, pytest, hypothesis, types-PyYAML]
+        additional_dependencies: [httpx, parsel, pytest, hypothesis, jsonschema, types-PyYAML, types-jsonschema]

@@ -8,8 +8,10 @@ Usage::
     sentinela reverify data/runs/20261219T001341 data
     sentinela pncp data/runs/20261219T001341 cities.yaml
     sentinela list cities.yaml data site
+    sentinela dataset cities.yaml data site
     sentinela feed data site
     sentinela metrics data
+    sentinela coverage data/runs/20261219T001341/result.json
     sentinela candidates cities.yaml candidates.yaml out --limit 10
     sentinela agencies 3502101
 
@@ -20,11 +22,13 @@ command) writes one JSON object per line instead of text.
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
-from sentinela import log
+from sentinela import coverage, log
 from sentinela.candidates import report, run_candidates
+from sentinela.dataset import build_dataset
 from sentinela.feed import build_feed
 from sentinela.listing import build_list
 from sentinela.metrics import markdown_table, run_history
@@ -64,6 +68,10 @@ def main(argv: list[str] | None = None) -> None:
     p_list.add_argument("cities", type=Path)
     p_list.add_argument("data", type=Path)
     p_list.add_argument("destination", type=Path)
+    p_dataset = sub.add_parser("dataset", help="write notices.parquet (typed) and the JSON Schemas of the run files")
+    p_dataset.add_argument("cities", type=Path)
+    p_dataset.add_argument("data", type=Path)
+    p_dataset.add_argument("destination", type=Path)
     p_feed = sub.add_parser("feed", help="build the Atom feed with the changes of the latest runs")
     p_feed.add_argument("data", type=Path)
     p_feed.add_argument("destination", type=Path)
@@ -75,6 +83,8 @@ def main(argv: list[str] | None = None) -> None:
     p_metrics = sub.add_parser("metrics", help="print what each stored run cost, as a Markdown table")
     p_metrics.add_argument("data", type=Path)
     p_metrics.add_argument("--last", type=int, help="only the most recent runs")
+    p_coverage = sub.add_parser("coverage", help="print how many PNCP purchases each portal lists, as Markdown")
+    p_coverage.add_argument("result", type=Path)
     p_agencies = sub.add_parser("agencies", help="list the agencies of a municipality on the PNCP")
     p_agencies.add_argument("ibge")
     p_agencies.add_argument("--days", type=int, default=120)
@@ -90,10 +100,14 @@ def main(argv: list[str] | None = None) -> None:
         download_pncp_for_run(args.run, args.cities)
     elif args.command == "list":
         print(f"list in {build_list(args.cities, args.data, args.destination)}")
+    elif args.command == "dataset":
+        print(f"dataset in {build_dataset(args.cities, args.data, args.destination)}")
     elif args.command == "candidates":
         print(report(run_candidates(args.cities, args.candidates, args.destination, args.limit)))
     elif args.command == "feed":
         print(f"feed in {build_feed(args.data, args.destination)}")
+    elif args.command == "coverage":
+        print(coverage.report(json.loads(args.result.read_text(encoding="utf-8"))))
     elif args.command == "metrics":
         history = run_history(args.data)
         print(markdown_table(history[-args.last :] if args.last else history))

@@ -23,6 +23,8 @@ REQUIRED_FIELDS = ("Modalidade", "Nº Processo", "Objeto", "Situação", "Public
 DATE_FIELDS = ("Publicação", "Abertura", "Data situação")
 """Fields that hold a date; each is ``dd/mm/yyyy`` or empty, anything else is an error."""
 DATE = re.compile(r"^(\d{2}/\d{2}/\d{4})?$")
+VALUE = re.compile(r"^(R\$ \d{1,3}(\.\d{3})*,\d{2})?$")
+"""``Valor estimado``: ``R$ 1.234,56`` or empty (210 of the 828 notices of 4 sites on 2026-12-20 had none)."""
 EXAMPLES = 5
 """Examples quoted in a finding."""
 
@@ -147,7 +149,8 @@ def _contract_findings(notices: list[Notice]) -> list[Finding]:
         notices: Notices of every page.
 
     Returns:
-        ``error`` for a required field empty or a date in another format, ``suspicious`` for an unknown label.
+        ``error`` for a required field empty, or a date or amount in another format; ``suspicious`` for an unknown
+        label.
     """
     findings: list[Finding] = []
     for label in REQUIRED_FIELDS:
@@ -163,6 +166,10 @@ def _contract_findings(notices: list[Notice]) -> list[Finding]:
         if odd:
             detail = f"{label} not dd/mm/yyyy in {len(odd)} notice(s), e.g. {odd[:EXAMPLES]}"
             findings.append(Finding(Verdict.ERROR, "contract", detail))
+    odd_values = [n.estimated_value for n in notices if not VALUE.match(n.estimated_value or "")]
+    if odd_values:
+        detail = f"Valor estimado not R$ 0,00 in {len(odd_values)} notice(s), e.g. {odd_values[:EXAMPLES]}"
+        findings.append(Finding(Verdict.ERROR, "contract", detail))
     unknown = sorted({label for notice in notices for label in notice.unknown_labels})
     if unknown:
         findings.append(Finding(Verdict.SUSPICIOUS, "contract", f"labels not seen before: {unknown}"))

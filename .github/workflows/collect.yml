@@ -66,6 +66,7 @@ jobs:
           mkdir -p site
           cp data/panel.html site/index.html
           sentinela list cities.yaml data site
+          sentinela dataset cities.yaml data site
           sentinela feed data site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

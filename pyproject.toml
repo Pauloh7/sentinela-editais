@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sentinela-editais"
 version = "0.1.0"
-description = "Scraper for procurement notices from Brazilian city halls on the Instar portal that only says it worked when it can prove it."
+description = "Scraper for procurement notices from Brazilian city halls (Instar and Assesi portals) that only says it worked when it can prove it."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
@@ -16,14 +16,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+dataset = ["pyarrow>=20"]
 dev = [
     "hypothesis>=6.100",
+    "jsonschema>=4.20",
     "mypy>=2",
     "pre-commit>=4",
     "pytest>=9",
     "pytest-cov>=7",
     "ruff>=0.17",
     "types-PyYAML>=6",
+    "types-jsonschema>=4",
 ]
 
 [project.scripts]
@@ -35,6 +38,9 @@ Source = "https://github.com/Pauloh7/sentinela-editais"
 
 [tool.setuptools]
 packages = ["sentinela"]
+
+[tool.setuptools.package-data]
+sentinela = ["schemas/*.schema.json"]
 
 [tool.ruff]
 line-length = 120
@@ -49,6 +55,10 @@ select = ["E", "F", "W", "B", "I", "UP", "C4", "SIM", "RUF"]
 [tool.mypy]
 strict = true
 files = ["sentinela", "scripts", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true  # pyarrow ships no type information
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
