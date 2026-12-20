@@ -8,6 +8,10 @@
 #       Macaubal não apareceu nessa busca (pregão eletrônico, dispensa e inexigibilidade,
 #       180 dias); o CNPJ dela vem do rodapé do site da prefeitura e o PNCP o cadastra como
 #       "MUNICIPIO DE MACAUBAL" (/api/pncp/v1/orgaos/51848943000100), conferido em 20/12/2026.
+#
+# Carmo da Cachoeira entrou em 20/12/2026 pelo comando candidatas (veredito ok, último edital
+# postado em 07/12/2026, CNPJ do PNCP pelo código IBGE, razão social conferida em
+# /api/pncp/v1/orgaos/18240135000190).
 cidades:
   - {nome: Andradina, uf: SP, host: "https://www.andradina.sp.gov.br", ibge: "3502101", cnpj: "44428506000171"}
   - {nome: Aparecida, uf: SP, host: "https://www.aparecida.sp.gov.br", ibge: "3502507", cnpj: "46680518000114"}
@@ -20,3 +24,4 @@ cidades:
   - {nome: Januária, uf: MG, host: "https://www.januaria.mg.gov.br", ibge: "3135209", cnpj: "21461546000110"}
   - {nome: Inocência, uf: MS, host: "https://www.inocencia.ms.gov.br", ibge: "5004403", cnpj: "03342938000188"}
   - {nome: Belford Roxo, uf: RJ, host: "https://www.belfordr.instartecnologia.com.br", ibge: "3300456", cnpj: "39485438000142"}
+  - {nome: Carmo da Cachoeira, uf: MG, host: "https://www.carmodacachoeira.mg.gov.br", ibge: "3113909", cnpj: "18240135000190"}
