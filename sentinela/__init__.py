@@ -1,1 +1,1 @@
-"""Raspador de editais de portais Instar com verificação do que foi extraído."""
+"""Scraper for notices of Instar portals, with verification of what was extracted."""

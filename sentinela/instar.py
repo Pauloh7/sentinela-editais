@@ -1,8 +1,8 @@
-"""Leitura da listagem de editais e do CSV de exportação dos portais Instar.
+"""Parsing of the notice listing and of the export CSV of Instar portals.
 
-O leitor só extrai; quem decide se a extração é confiável é ``verificacao``.
-Tudo o que não bate com a estrutura conhecida vira um texto em ``problemas``,
-nunca um item silenciosamente descartado.
+The parser only extracts; ``verification`` decides whether the extraction can be trusted.
+Anything that does not match the known structure becomes a text in ``problems``,
+never an item silently dropped.
 """
 
 from __future__ import annotations
@@ -12,13 +12,13 @@ import re
 
 from parsel import Selector
 
-from sentinela.modelos import Edital, LinhaCsv, PaginaLida
-from sentinela.texto import normalizar
+from sentinela.models import Notice, CsvRow, ParsedPage
+from sentinela.text import normalize
 
-ITENS_POR_PAGINA = 50
-"""Tamanho de página observado nos portais Instar em 18/12/2026."""
+ITEMS_PER_PAGE = 50
+"""Page size seen on Instar portals on 2026-12-18."""
 
-ROTULOS_CONHECIDOS: frozenset[str] = frozenset(
+KNOWN_LABELS: frozenset[str] = frozenset(
     {
         "Nº Licitação",
         "Nº Edital",
@@ -31,13 +31,13 @@ ROTULOS_CONHECIDOS: frozenset[str] = frozenset(
         "Valor Homologado",
     }
 )
-"""Rótulos vistos nas listagens.
+"""Labels seen in the listings.
 
-Os dois de valor aparecem em parte dos portais (14 das 99 candidatas testadas em
-20/12/2026); quando aparecem, são comparados com as colunas do CSV.
+The two value labels appear on some portals (14 of the 99 candidates tested on
+2026-12-20); when they appear, they are compared with the CSV columns.
 """
 
-CABECALHO_CSV: tuple[str, ...] = (
+CSV_HEADER: tuple[str, ...] = (
     "Título",
     "Descrição",
     "Nº Licitação",
@@ -52,321 +52,321 @@ CABECALHO_CSV: tuple[str, ...] = (
     "Data Atualização",
     "",
 )
-"""Cabeçalho do CSV, já normalizado (o original tem espaço antes de ``Nº Edital``)."""
+"""CSV header, already normalized (the original has a space before ``Nº Edital``)."""
 
-_COLUNAS_FIXAS_CSV = len(CABECALHO_CSV) - 2
-_LINK_DETALHE = re.compile(r"^/portal/editais/0/1/(\d+)/?$")
-_LINK_DETALHE_QUALQUER = re.compile(r"^(?:https?://[^/]+)?/portal/editais/0/1/(\d+)/?$")
-_ID_ITEM = re.compile(r"^ed(\d+)$")
-_DATA_CSV = re.compile(r"^\d{2}/\d{2}/\d{4}")
-
-
-class ErroEstrutura(Exception):
-    """A página ou o CSV não têm a estrutura mínima para qualquer leitura."""
+_FIXED_CSV_COLUMNS = len(CSV_HEADER) - 2
+_DETAIL_LINK = re.compile(r"^/portal/editais/0/1/(\d+)/?$")
+_ANY_DETAIL_LINK = re.compile(r"^(?:https?://[^/]+)?/portal/editais/0/1/(\d+)/?$")
+_ITEM_ID = re.compile(r"^ed(\d+)$")
+_CSV_DATE = re.compile(r"^\d{2}/\d{2}/\d{4}")
 
 
-def url_pagina(host: str, numero_pagina: int) -> str:
-    """Monta a URL de uma página da listagem completa, sem filtros.
-
-    Args:
-        host: Esquema e domínio do portal, sem barra no fim.
-        numero_pagina: Página, a partir de 1.
-
-    Returns:
-        A URL da página.
-    """
-    return f"{host}/portal/editais/{numero_pagina}/1/0/0/0/0/0/0/0/data-realizacao-decrescente/0"
+class StructureError(Exception):
+    """The page or the CSV lacks the minimum structure for any parsing."""
 
 
-def _texto(seletor: Selector) -> str:
-    """Junta e normaliza todo o texto de um nó.
+def page_url(host: str, page_number: int) -> str:
+    """Build the URL of one page of the full listing, without filters.
 
     Args:
-        seletor: Nó já selecionado.
+        host: Scheme and domain of the portal, without a trailing slash.
+        page_number: Page, starting at 1.
 
     Returns:
-        Texto normalizado.
+        The page URL.
     """
-    return normalizar(" ".join(seletor.xpath(".//text()").getall()))
+    return f"{host}/portal/editais/{page_number}/1/0/0/0/0/0/0/0/data-realizacao-decrescente/0"
 
 
-def _ler_campos(item: Selector) -> tuple[dict[str, str], list[str]]:
-    """Lê os pares rótulo → valor de um item da listagem.
+def _text(selector: Selector) -> str:
+    """Join and normalize all the text of a node.
 
     Args:
-        item: O ``div.ed_edital``.
+        selector: Node already selected.
 
     Returns:
-        Os campos e a lista de problemas encontrados (linha sem rótulo, rótulo repetido).
+        The normalized text.
     """
-    campos: dict[str, str] = {}
-    problemas: list[str] = []
-    for linha in item.css("div.ed_info_edital > div"):
-        rotulos = linha.css("span.sw_lato_bold")
-        if not rotulos:
-            problemas.append(f"linha de informação sem rótulo: {_texto(linha)[:80]!r}")
+    return normalize(" ".join(selector.xpath(".//text()").getall()))
+
+
+def _read_fields(item: Selector) -> tuple[dict[str, str], list[str]]:
+    """Read the label → value pairs of a listing item.
+
+    Args:
+        item: The ``div.ed_edital``.
+
+    Returns:
+        The fields and the list of problems found (line without a label, repeated label).
+    """
+    fields: dict[str, str] = {}
+    problems: list[str] = []
+    for line in item.css("div.ed_info_edital > div"):
+        labels = line.css("span.sw_lato_bold")
+        if not labels:
+            problems.append(f"info line without a label: {_text(line)[:80]!r}")
             continue
-        rotulo = _texto(rotulos[0]).rstrip(":").strip()
-        valor = normalizar(
+        label = _text(labels[0]).rstrip(":").strip()
+        value = normalize(
             " ".join(
-                _texto(span)
-                for span in linha.xpath("./span")
-                if span.root is not rotulos[0].root
+                _text(span)
+                for span in line.xpath("./span")
+                if span.root is not labels[0].root
             )
         )
-        if rotulo in campos:
-            problemas.append(f"rótulo repetido no item: {rotulo!r}")
+        if label in fields:
+            problems.append(f"label repeated in the item: {label!r}")
             continue
-        campos[rotulo] = valor
-    return campos, problemas
+        fields[label] = value
+    return fields, problems
 
 
-def _ler_item(item: Selector) -> tuple[Edital | None, list[str]]:
-    """Lê um item da listagem.
+def _read_item(item: Selector) -> tuple[Notice | None, list[str]]:
+    """Read a listing item.
 
     Args:
-        item: O ``div.ed_edital``.
+        item: The ``div.ed_edital``.
 
     Returns:
-        O edital (ou ``None`` se nem o identificador pôde ser lido) e os problemas do item.
+        The notice (or ``None`` if not even the identifier could be read) and the item's problems.
     """
-    problemas: list[str] = []
-    casamento_id = _ID_ITEM.match(item.attrib.get("id", ""))
-    if not casamento_id:
-        return None, [f"item sem id reconhecível: {item.attrib.get('id')!r}"]
-    id_portal = int(casamento_id.group(1))
+    problems: list[str] = []
+    id_match = _ITEM_ID.match(item.attrib.get("id", ""))
+    if not id_match:
+        return None, [f"item without a recognizable id: {item.attrib.get('id')!r}"]
+    portal_id = int(id_match.group(1))
 
-    ids_links = {
+    link_ids = {
         int(m.group(1))
         for href in item.css("a::attr(href)").getall()
-        if (m := _LINK_DETALHE.match(href))
+        if (m := _DETAIL_LINK.match(href))
     }
-    if ids_links != {id_portal}:
-        problemas.append(f"ed{id_portal}: link de detalhe aponta para {sorted(ids_links)}")
+    if link_ids != {portal_id}:
+        problems.append(f"ed{portal_id}: detail link points to {sorted(link_ids)}")
 
-    titulos = item.css(".ed_titulo_edital")
-    if len(titulos) != 1:
-        problemas.append(f"ed{id_portal}: {len(titulos)} nós de título")
-    titulo = _texto(titulos[0]) if titulos else ""
+    titles = item.css(".ed_titulo_edital")
+    if len(titles) != 1:
+        problems.append(f"ed{portal_id}: {len(titles)} title nodes")
+    title = _text(titles[0]) if titles else ""
 
-    descricoes = item.css(".ed_descricao_edital")
-    if len(descricoes) != 1:
-        problemas.append(f"ed{id_portal}: {len(descricoes)} nós de descrição")
-    descricao = _texto(descricoes[0]) if descricoes else ""
+    descriptions = item.css(".ed_descricao_edital")
+    if len(descriptions) != 1:
+        problems.append(f"ed{portal_id}: {len(descriptions)} description nodes")
+    description = _text(descriptions[0]) if descriptions else ""
 
-    campos, problemas_campos = _ler_campos(item)
-    problemas.extend(f"ed{id_portal}: {p}" for p in problemas_campos)
+    fields, field_problems = _read_fields(item)
+    problems.extend(f"ed{portal_id}: {p}" for p in field_problems)
 
-    atualizacao = item.css(".ed_atualizacao_edital")
-    atualizado_em = None
-    if atualizacao:
-        atualizado_em = re.sub(r"^Atualizado em:\s*", "", _texto(atualizacao[0]))
+    update = item.css(".ed_atualizacao_edital")
+    updated_at = None
+    if update:
+        updated_at = re.sub(r"^Atualizado em:\s*", "", _text(update[0]))
 
-    edital = Edital(
-        id_portal=id_portal,
-        titulo=titulo,
-        descricao=descricao,
-        campos=campos,
-        situacao=campos.get("Situação"),
-        atualizado_em=atualizado_em,
-        restrito=bool(item.css(".ed_restricao_edital")),
-        rotulos_desconhecidos=sorted(set(campos) - ROTULOS_CONHECIDOS),
+    notice = Notice(
+        portal_id=portal_id,
+        title=title,
+        description=description,
+        fields=fields,
+        status=fields.get("Situação"),
+        updated_at=updated_at,
+        restricted=bool(item.css(".ed_restricao_edital")),
+        unknown_labels=sorted(set(fields) - KNOWN_LABELS),
     )
-    return edital, problemas
+    return notice, problems
 
 
-def _estrutura(area: Selector, editais: list[Edital]) -> list[str]:
-    """Lista os elementos estruturais da listagem, sem o conteúdo dos editais.
+def _structure(area: Selector, notices: list[Notice]) -> list[str]:
+    """List the structural elements of the listing, without the notices' content.
 
-    Entram as classes ``ed_*``/``sw_*`` usadas dentro da área de listagem
-    (prefixo ``classe:``) e os rótulos dos campos (prefixo ``rotulo:``).
+    It holds the ``ed_*``/``sw_*`` classes used inside the listing area
+    (prefix ``class:``) and the field labels (prefix ``label:``).
 
     Args:
-        area: A ``div.ed_area_listagem_editais``.
-        editais: Editais lidos da página.
+        area: The ``div.ed_area_listagem_editais``.
+        notices: Notices read from the page.
 
     Returns:
-        Os elementos, em ordem alfabética.
+        The elements, in alphabetical order.
     """
     classes = {
-        f"classe:{token}"
-        for valor in area.xpath(".//@class").getall()
-        for token in valor.split()
+        f"class:{token}"
+        for value in area.xpath(".//@class").getall()
+        for token in value.split()
         if token.startswith(("ed_", "sw_"))
     }
-    rotulos = {f"rotulo:{rotulo}" for edital in editais for rotulo in edital.campos}
-    return sorted(classes | rotulos)
+    labels = {f"label:{label}" for notice in notices for label in notice.fields}
+    return sorted(classes | labels)
 
 
-def ler_pagina(html: str, url: str, numero_pagina: int) -> PaginaLida:
-    """Lê uma página da listagem de editais.
+def read_page(html: str, url: str, page_number: int) -> ParsedPage:
+    """Read one page of the notice listing.
 
     Args:
-        html: HTML da página, já decodificado.
-        url: URL de onde a página veio.
-        numero_pagina: Número da página pedida.
+        html: Page HTML, already decoded.
+        url: URL the page came from.
+        page_number: Number of the requested page.
 
     Returns:
-        O conteúdo lido e os problemas de leitura.
+        The content read and the parsing problems.
 
     Raises:
-        ErroEstrutura: Se a área de listagem não existir ou existir mais de uma vez.
+        StructureError: If the listing area is missing or appears more than once.
     """
-    seletor = Selector(text=html)
-    areas = seletor.css("div.ed_area_listagem_editais")
+    selector = Selector(text=html)
+    areas = selector.css("div.ed_area_listagem_editais")
     if len(areas) != 1:
-        raise ErroEstrutura(f"{len(areas)} áreas de listagem na página")
+        raise StructureError(f"{len(areas)} listing areas on the page")
     area = areas[0]
-    problemas: list[str] = []
+    problems: list[str] = []
 
-    textos_total = area.css("span.sw_qtde_resultados::text").getall()
-    total_informado: int | None = None
-    if len(textos_total) == 1 and normalizar(textos_total[0]).isdigit():
-        total_informado = int(normalizar(textos_total[0]))
+    total_texts = area.css("span.sw_qtde_resultados::text").getall()
+    reported_total: int | None = None
+    if len(total_texts) == 1 and normalize(total_texts[0]).isdigit():
+        reported_total = int(normalize(total_texts[0]))
     else:
-        problemas.append(f"total de resultados ilegível: {textos_total!r}")
+        problems.append(f"unreadable result total: {total_texts!r}")
 
-    mensagem = normalizar(
+    message = normalize(
         " ".join(
             area.css("div.sw_info_resultado_busca span:not(.sw_qtde_resultados)::text").getall()
         )
     )
 
-    total_paginas: int | None = None
-    atributo_paginas = seletor.css("#campoPaginacao::attr(data-total-paginas)").get()
-    if atributo_paginas is not None:
-        if atributo_paginas.isdigit():
-            total_paginas = int(atributo_paginas)
+    total_pages: int | None = None
+    pages_attribute = selector.css("#campoPaginacao::attr(data-total-paginas)").get()
+    if pages_attribute is not None:
+        if pages_attribute.isdigit():
+            total_pages = int(pages_attribute)
         else:
-            problemas.append(f"total de páginas ilegível: {atributo_paginas!r}")
+            problems.append(f"unreadable page total: {pages_attribute!r}")
 
-    editais: list[Edital] = []
+    notices: list[Notice] = []
     for item in area.css("div.ed_edital"):
-        edital, problemas_item = _ler_item(item)
-        problemas.extend(problemas_item)
-        if edital is not None:
-            editais.append(edital)
+        notice, item_problems = _read_item(item)
+        problems.extend(item_problems)
+        if notice is not None:
+            notices.append(notice)
 
-    ids_ancoras = {
+    anchor_ids = {
         int(m.group(1))
         for href in area.css("a::attr(href)").getall()
-        if (m := _LINK_DETALHE_QUALQUER.match(href))
+        if (m := _ANY_DETAIL_LINK.match(href))
     }
-    ids_na_pagina = {
+    ids_on_page = {
         int(m.group(1))
-        for href in seletor.css("a::attr(href)").getall()
-        if (m := _LINK_DETALHE_QUALQUER.match(href))
+        for href in selector.css("a::attr(href)").getall()
+        if (m := _ANY_DETAIL_LINK.match(href))
     }
-    itens_fora = len(seletor.css("div.ed_edital")) - len(area.css("div.ed_edital"))
-    if ids_na_pagina != ids_ancoras or itens_fora:
-        fora = sorted(ids_na_pagina - ids_ancoras)
-        problemas.append(f"edital fora da área de listagem: links {fora[:10]}, {itens_fora} item(ns)")
+    items_outside = len(selector.css("div.ed_edital")) - len(area.css("div.ed_edital"))
+    if ids_on_page != anchor_ids or items_outside:
+        outside = sorted(ids_on_page - anchor_ids)
+        problems.append(f"notice outside the listing area: links {outside[:10]}, {items_outside} item(s)")
 
-    ids_itens = {e.id_portal for e in editais}
-    if ids_ancoras != ids_itens:
-        so_ancora = sorted(ids_ancoras - ids_itens)
-        so_item = sorted(ids_itens - ids_ancoras)
-        problemas.append(
-            f"links de detalhe e itens não batem: só link {so_ancora[:10]}, só item {so_item[:10]}"
+    item_ids = {e.portal_id for e in notices}
+    if anchor_ids != item_ids:
+        anchor_only = sorted(anchor_ids - item_ids)
+        item_only = sorted(item_ids - anchor_ids)
+        problems.append(
+            f"detail links and items do not match: link only {anchor_only[:10]}, item only {item_only[:10]}"
         )
 
-    return PaginaLida(
+    return ParsedPage(
         url=url,
-        numero_pagina=numero_pagina,
-        total_informado=total_informado,
-        mensagem_resultado=mensagem,
-        total_paginas_informado=total_paginas,
-        editais=editais,
-        qtde_ancoras=len(ids_ancoras),
-        estrutura=_estrutura(area, editais),
-        problemas=problemas,
+        page_number=page_number,
+        reported_total=reported_total,
+        result_message=message,
+        reported_total_pages=total_pages,
+        notices=notices,
+        anchor_count=len(anchor_ids),
+        structure=_structure(area, notices),
+        problems=problems,
     )
 
 
-def _registros_csv(texto: str) -> list[list[str]]:
-    """Remonta os registros do CSV, que pode ter quebra de linha dentro da descrição.
+def _csv_records(text: str) -> list[list[str]]:
+    """Rebuild the CSV records, which may have line breaks inside the description.
 
-    O portal não põe aspas: uma descrição com quebra de linha parte o registro
-    em várias linhas físicas. Um registro só termina quando juntou ao menos as
-    13 colunas, acaba em ``;`` e tem a coluna de postagem vazia ou com data.
+    The portal does not quote fields: a description with a line break splits the record
+    into several physical lines. A record ends only when it has gathered at least the
+    13 columns, ends in ``;`` and has the posted column empty or holding a date.
 
     Args:
-        texto: Conteúdo do CSV, já decodificado.
+        text: CSV content, already decoded.
 
     Returns:
-        Os registros (cabeçalho incluído), cada um como lista de campos.
+        The records (header included), each as a list of fields.
 
     Raises:
-        ErroEstrutura: Se o arquivo terminar no meio de um registro.
+        StructureError: If the file ends in the middle of a record.
     """
-    registros: list[list[str]] = []
-    pendente: list[str] = []
-    for fisica in texto.split("\n"):
-        fisica = fisica.rstrip("\r")
-        if not pendente and not fisica:
+    records: list[list[str]] = []
+    pending: list[str] = []
+    for physical in text.split("\n"):
+        physical = physical.rstrip("\r")
+        if not pending and not physical:
             continue
-        pendente.append(fisica)
-        campos = "\n".join(pendente).split(";")
-        if not registros:
-            registros.append(campos)
-            pendente = []
+        pending.append(physical)
+        fields = "\n".join(pending).split(";")
+        if not records:
+            records.append(fields)
+            pending = []
             continue
-        if len(campos) < len(CABECALHO_CSV) or campos[-1] != "":
+        if len(fields) < len(CSV_HEADER) or fields[-1] != "":
             continue
-        postagem = normalizar(campos[-_COLUNAS_FIXAS_CSV + 3])
-        if postagem and not _DATA_CSV.match(postagem):
+        posted = normalize(fields[-_FIXED_CSV_COLUMNS + 3])
+        if posted and not _CSV_DATE.match(posted):
             continue
-        registros.append(campos)
-        pendente = []
-    if pendente:
-        raise ErroEstrutura(f"CSV termina no meio de um registro: {pendente[0][:80]!r}")
-    return registros
+        records.append(fields)
+        pending = []
+    if pending:
+        raise StructureError(f"CSV ends in the middle of a record: {pending[0][:80]!r}")
+    return records
 
 
-def ler_csv(conteudo: bytes) -> list[LinhaCsv]:
-    """Lê o CSV de exportação de uma página.
+def read_csv(content: bytes) -> list[CsvRow]:
+    """Read the export CSV of one page.
 
-    O portal não põe aspas, a descrição pode conter ``;`` e quebra de linha, e os
-    textos vêm com entidades HTML (``&#39;``). Por isso os registros são remontados,
-    as 11 colunas da direita são lidas pela posição a partir do fim, o que sobra à
-    esquerda fica junto como "título;descrição", e as entidades são desfeitas.
+    The portal does not quote fields, the description may contain ``;`` and line breaks, and
+    the texts come with HTML entities (``&#39;``). So the records are rebuilt, the 11
+    rightmost columns are read by position from the end, what is left on the left stays
+    together as "title;description", and the entities are unescaped.
 
     Args:
-        conteudo: Bytes do ``/csv.php``.
+        content: Bytes of ``/csv.php``.
 
     Returns:
-        As linhas de dados, na ordem do arquivo.
+        The data rows, in file order.
 
     Raises:
-        ErroEstrutura: Se a codificação, o cabeçalho ou algum registro não tiver o formato esperado.
+        StructureError: If the encoding, the header or any record does not have the expected format.
     """
     try:
-        texto = conteudo.decode("utf-8-sig")
-    except UnicodeDecodeError as erro:
-        raise ErroEstrutura(f"CSV não é UTF-8: {erro}") from erro
-    registros = _registros_csv(texto)
-    if not registros:
-        raise ErroEstrutura("CSV vazio, sem cabeçalho")
-    cabecalho = tuple(normalizar(c) for c in registros[0])
-    if cabecalho != CABECALHO_CSV:
-        raise ErroEstrutura(f"cabeçalho do CSV diferente do conhecido: {cabecalho!r}")
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise StructureError(f"CSV is not UTF-8: {error}") from error
+    records = _csv_records(text)
+    if not records:
+        raise StructureError("empty CSV, no header")
+    header = tuple(normalize(c) for c in records[0])
+    if header != CSV_HEADER:
+        raise StructureError(f"CSV header differs from the known one: {header!r}")
 
-    resultado: list[LinhaCsv] = []
-    for registro in registros[1:]:
-        fixas = [normalizar(html.unescape(c)) for c in registro[-_COLUNAS_FIXAS_CSV:]]
-        resultado.append(
-            LinhaCsv(
-                titulo_e_descricao=normalizar(html.unescape(";".join(registro[:-_COLUNAS_FIXAS_CSV]))),
-                numero_licitacao=fixas[0],
-                numero_edital=fixas[1],
-                numero_processo=fixas[2],
-                postagem=fixas[3],
-                realizacao=fixas[4],
-                modalidade=fixas[5],
-                situacao=fixas[6],
-                valor_estimado=fixas[7],
-                valor_homologado=fixas[8],
-                atualizado_em=fixas[9],
+    result: list[CsvRow] = []
+    for record in records[1:]:
+        fixed = [normalize(html.unescape(c)) for c in record[-_FIXED_CSV_COLUMNS:]]
+        result.append(
+            CsvRow(
+                title_and_description=normalize(html.unescape(";".join(record[:-_FIXED_CSV_COLUMNS]))),
+                procurement_number=fixed[0],
+                notice_number=fixed[1],
+                process_number=fixed[2],
+                posted=fixed[3],
+                opening=fixed[4],
+                method=fixed[5],
+                status=fixed[6],
+                estimated_value=fixed[7],
+                awarded_value=fixed[8],
+                updated_at=fixed[9],
             )
         )
-    return resultado
+    return result

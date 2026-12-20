@@ -1,9 +1,9 @@
-"""Cruzamento dos editais raspados com as contratações publicadas no PNCP.
+"""Cross-check of the scraped notices against the purchases published on the PNCP.
 
-O PNCP é uma fonte independente do portal: uma contratação da prefeitura que
-está no PNCP e foi achada no portal confirma a extração daquele edital; uma que
-não foi achada aponta para edital que o portal não publicou ou que a extração
-perdeu, e as duas hipóteses ficam no relatório para conferência.
+The PNCP is a source independent of the portal: a city hall purchase that is on
+the PNCP and was found on the portal confirms the extraction of that notice; one
+that was not found points to a notice the portal did not publish or the extraction
+lost, and both hypotheses go into the report to be checked.
 """
 
 from __future__ import annotations
@@ -18,455 +18,456 @@ from typing import Any
 
 import httpx
 
-from sentinela.modelos import Edital
-from sentinela.texto import numero_e_ano
+from sentinela.models import Notice
+from sentinela.text import number_and_year
 
-URL_CONSULTA = "https://www.pncp.gov.br/api/consulta/v1/contratacoes/publicacao"
-"""Com ``www.``: desde 19/12/2026, ``pncp.gov.br`` serve um certificado válido só para ``www.pncp.gov.br``."""
-MODALIDADES = range(1, 21)
-"""Códigos de ``/api/pncp/v1/modalidades``, todos ativos em 18/12/2026."""
-TAMANHO_PAGINA = 50
-"""Maior tamanho aceito pela API (100 devolve HTTP 400, conferido em 18/12/2026)."""
-PREFIXOS_COMPETITIVOS = ("Pregão", "Concorrência", "Leilão", "Concurso", "Diálogo")
-"""Modalidades com disputa, que pedem edital publicado; dispensa e inexigibilidade não."""
-PADROES_SEM_ANO = {
-    "processo sem ano": "número da compra = Nº Licitação e processo = número do Nº Processo",
-    "números trocados": "número da compra = Nº Processo e processo = número do Nº Licitação",
-    "processo repete o número": "processo igual ao número da compra; casa só pelo Nº Licitação",
+QUERY_URL = "https://www.pncp.gov.br/api/consulta/v1/contratacoes/publicacao"
+"""With ``www.``: since 2026-12-19, ``pncp.gov.br`` serves a certificate valid only for ``www.pncp.gov.br``."""
+METHODS = range(1, 21)
+"""Codes of ``/api/pncp/v1/modalidades``, all active on 2026-12-18."""
+PAGE_SIZE = 50
+"""Largest size the API accepts (100 returns HTTP 400, checked on 2026-12-18)."""
+COMPETITIVE_PREFIXES = ("Pregão", "Concorrência", "Leilão", "Concurso", "Diálogo")
+"""Competitive procurement methods, which require a published notice; direct awards (*dispensa*, *inexigibilidade*)
+do not."""
+YEARLESS_PATTERNS = {
+    "process without the year": "purchase number = Nº Licitação and process = number of Nº Processo",
+    "numbers swapped": "purchase number = Nº Processo and process = number of Nº Licitação",
+    "process repeats the number": "process equal to the purchase number; matches by Nº Licitação only",
 }
-"""Formas do processo sem ano vistas no PNCP em 19/12/2026 (Januária e Alto Alegre).
+"""Shapes of the process without the year seen on the PNCP on 2026-12-19 (Januária and Alto Alegre).
 
-Todas exigem a mesma família de modalidade e exatamente um edital candidato.
+All of them require the same procurement method family and exactly one candidate notice.
 """
-TENTATIVAS = 6
-"""Tentativas de cada consulta quando a API responde 429 ou 5xx, ou a conexão cai."""
-STATUS_PARA_REPETIR = frozenset({429, 500, 502, 503, 504})
-"""Limite de requisições (429) e erros de servidor que a API devolve sem dizer nada sobre a consulta."""
-QUEDAS_DE_CONEXAO = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
-"""Falhas de rede que ganham nova tentativa: nenhuma delas traz resposta da API."""
-ESPERA_MINIMA = 5.0
-"""Segundos de espera antes de repetir, quando a API não manda ``Retry-After``; dobra a cada tentativa."""
-ESPERA_MAXIMA = 60.0
-"""Teto da espera entre tentativas, em segundos."""
-INTERVALO = 2.5
-"""Segundos mínimos entre o início de dois pedidos ao PNCP, contando todas as linhas de execução.
+ATTEMPTS = 6
+"""Attempts of each query when the API answers 429 or 5xx, or the connection drops."""
+STATUS_TO_RETRY = frozenset({429, 500, 502, 503, 504})
+"""Rate limit (429) and server errors that the API returns without saying anything about the query."""
+CONNECTION_DROPS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+"""Network failures that get a retry: none of them carries a response from the API."""
+MIN_WAIT = 5.0
+"""Seconds to wait before retrying, when the API sends no ``Retry-After``; doubles on every attempt."""
+MAX_WAIT = 60.0
+"""Cap on the wait between attempts, in seconds."""
+INTERVAL = 2.5
+"""Minimum seconds between the start of two requests to the PNCP, counting every thread.
 
-A API não manda ``Retry-After`` nem diz o limite. Medido em 20/12/2026, de uma máquina no Brasil: com 2 s entre os
-pedidos, 45 seguidos sem 429; com cerca de 1,5 s (a pausa antiga de 1 s mais a resposta), 429 a partir do 8º; numa
-rajada, a partir do 13º, e a API voltou a responder uns 40 s depois.
+The API sends no ``Retry-After`` and does not state its limit. Measured on 2026-12-20, from a machine in Brazil: with
+2 s between requests, 45 in a row without a 429; with about 1.5 s (the old 1 s pause plus the response), 429 from the
+8th on; in a burst, from the 13th on, and the API answered again about 40 s later.
 """
 
 
-class Ritmo:
-    """Espaça os pedidos ao PNCP: cada um começa pelo menos ``intervalo`` segundos depois do anterior.
+class Pacer:
+    """Spaces the requests to the PNCP: each one starts at least ``interval`` seconds after the previous one.
 
-    É compartilhado entre as linhas de execução, porque o limite da API vale para o endereço de origem, não para a
-    consulta.
+    It is shared between threads, because the API limit applies to the source address, not to the query.
     """
 
-    def __init__(self, intervalo: float) -> None:
-        """Cria o ritmo sem nenhum pedido feito.
+    def __init__(self, interval: float) -> None:
+        """Create the pacer with no request made.
 
         Args:
-            intervalo: Segundos entre o início de dois pedidos.
+            interval: Seconds between the start of two requests.
         """
-        self.intervalo = intervalo
-        self._trava = threading.Lock()
-        self._proximo = 0.0
+        self.interval = interval
+        self._lock = threading.Lock()
+        self._next = 0.0
 
-    def esperar(self) -> None:
-        """Reserva a próxima vaga e dorme até ela."""
-        with self._trava:
-            agora = time.monotonic()
-            vaga = max(agora, self._proximo)
-            self._proximo = vaga + self.intervalo
-        if vaga > agora:
-            time.sleep(vaga - agora)
+    def wait(self) -> None:
+        """Reserve the next slot and sleep until it."""
+        with self._lock:
+            now = time.monotonic()
+            slot = max(now, self._next)
+            self._next = slot + self.interval
+        if slot > now:
+            time.sleep(slot - now)
 
 
-RITMO = Ritmo(INTERVALO)
-"""Ritmo único de todos os pedidos ao PNCP neste processo."""
+PACER = Pacer(INTERVAL)
+"""Single pacer for every request to the PNCP in this process."""
 
 
 @dataclass
-class Medicao:
-    """Quanto as consultas de um órgão custaram: pedidos feitos, repetições por motivo e tempo total."""
+class Usage:
+    """What the queries of one agency cost: requests made, retries by reason and total time."""
 
-    pedidos: int = 0
-    repeticoes: dict[str, int] = field(default_factory=dict)
-    segundos: float = 0.0
+    requests: int = 0
+    retries: dict[str, int] = field(default_factory=dict)
+    seconds: float = 0.0
 
-    def repetir(self, motivo: str) -> None:
-        """Conta uma repetição.
+    def retry(self, reason: str) -> None:
+        """Count one retry.
 
         Args:
-            motivo: Status HTTP (ex. ``"429"``) ou nome da queda de conexão.
+            reason: HTTP status (e.g. ``"429"``) or name of the connection drop.
         """
-        self.repeticoes[motivo] = self.repeticoes.get(motivo, 0) + 1
+        self.retries[reason] = self.retries.get(reason, 0) + 1
 
 
 @dataclass
-class Compra:
-    """Uma contratação do PNCP, só com o que o cruzamento usa."""
+class Purchase:
+    """A PNCP purchase, with only what the cross-check uses."""
 
-    numero_controle: str
-    numero: tuple[int, int] | None
-    processo: tuple[int, int] | None
-    modalidade: str
-    objeto: str
-    data_publicacao: str
-    processo_texto: str = ""
-    sistema: str = ""
-    """Sistema que enviou a compra ao PNCP (``usuarioNome``): mostra onde a prefeitura publica a licitação."""
+    control_number: str
+    number: tuple[int, int] | None
+    process: tuple[int, int] | None
+    method: str
+    subject: str
+    published_on: str
+    process_text: str = ""
+    system: str = ""
+    """System that sent the purchase to the PNCP (``usuarioNome``): shows where the city hall publishes the
+    procurement."""
 
 
 @dataclass
-class Cruzamento:
-    """Resultado do cruzamento de uma cidade.
+class CrossCheck:
+    """Result of the cross-check of one city.
 
-    ``casadas`` usam a chave forte (número/ano da compra e processo/ano).
-    ``casadas_aproximadas`` são compras cujo processo no PNCP vem sem ano,
-    casadas por um dos padrões de ``PADROES_SEM_ANO`` (o terceiro item diz qual).
-    ``sem_chave`` são compras sem número legível ou com mais de um candidato.
+    ``matched`` use the strong key (purchase number/year and process/year).
+    ``loosely_matched`` are purchases whose process on the PNCP comes without the year,
+    matched by one of the patterns of ``YEARLESS_PATTERNS`` (the third item says which).
+    ``keyless`` are purchases with no readable number or with more than one candidate.
     """
 
-    janela: tuple[str, str]
-    compras: int = 0
-    casadas: list[tuple[str, int]] = field(default_factory=list)
-    casadas_aproximadas: list[tuple[str, int, str]] = field(default_factory=list)
-    so_processo: list[tuple[str, int]] = field(default_factory=list)
-    sem_chave: list[str] = field(default_factory=list)
-    ausentes: list[Compra] = field(default_factory=list)
-    ausentes_competitivas: int = 0
-    falhas: list[str] = field(default_factory=list)
+    window: tuple[str, str]
+    purchases: int = 0
+    matched: list[tuple[str, int]] = field(default_factory=list)
+    loosely_matched: list[tuple[str, int, str]] = field(default_factory=list)
+    process_only: list[tuple[str, int]] = field(default_factory=list)
+    keyless: list[str] = field(default_factory=list)
+    missing: list[Purchase] = field(default_factory=list)
+    missing_competitive: int = 0
+    failures: list[str] = field(default_factory=list)
 
 
-def _consultar(
-    cliente: httpx.Client,
-    parametros: dict[str, str | int],
-    ritmo: Ritmo,
-    medicao: Medicao | None = None,
+def _query(
+    client: httpx.Client,
+    params: dict[str, str | int],
+    pacer: Pacer,
+    usage: Usage | None = None,
 ) -> httpx.Response:
-    """Faz uma consulta ao PNCP, esperando e repetindo em 429, 5xx e queda de conexão.
+    """Send one query to the PNCP, waiting and retrying on 429, 5xx and connection drops.
 
     Args:
-        cliente: Cliente HTTP.
-        parametros: Parâmetros da consulta.
-        ritmo: Espaçamento entre os pedidos.
-        medicao: Onde contar os pedidos e as repetições, se informado.
+        client: HTTP client.
+        params: Query parameters.
+        pacer: Spacing between requests.
+        usage: Where to count requests and retries, if given.
 
     Returns:
-        A resposta final, que pode ser 429 ou 5xx se as tentativas acabarem.
+        The final response, which may be 429 or 5xx if the attempts run out.
 
     Raises:
-        httpx.HTTPError: Se a última tentativa terminar em queda de conexão, ou em outra falha de rede.
+        httpx.HTTPError: If the last attempt ends in a connection drop, or in another network failure.
     """
-    medicao = medicao or Medicao()
-    espera = 0.0
-    for tentativa in range(1, TENTATIVAS + 1):
-        ultima = tentativa == TENTATIVAS
-        if espera:
-            time.sleep(espera)
-        ritmo.esperar()
-        medicao.pedidos += 1
+    usage = usage or Usage()
+    backoff = 0.0
+    for attempt in range(1, ATTEMPTS + 1):
+        last = attempt == ATTEMPTS
+        if backoff:
+            time.sleep(backoff)
+        pacer.wait()
+        usage.requests += 1
         try:
-            resposta = cliente.get(URL_CONSULTA, params=parametros)
-        except QUEDAS_DE_CONEXAO as erro:
-            if ultima:
+            response = client.get(QUERY_URL, params=params)
+        except CONNECTION_DROPS as error:
+            if last:
                 raise
-            medicao.repetir(type(erro).__name__)
-            espera = min(max(espera * 2, ESPERA_MINIMA), ESPERA_MAXIMA)
+            usage.retry(type(error).__name__)
+            backoff = min(max(backoff * 2, MIN_WAIT), MAX_WAIT)
             continue
-        if resposta.status_code not in STATUS_PARA_REPETIR or ultima:
-            return resposta
-        medicao.repetir(str(resposta.status_code))
-        indicado = resposta.headers.get("Retry-After", "")
-        espera = float(indicado) if indicado.isdigit() else min(max(espera * 2, ESPERA_MINIMA), ESPERA_MAXIMA)
-    raise AssertionError("inalcançável: a última tentativa sempre devolve ou levanta")
+        if response.status_code not in STATUS_TO_RETRY or last:
+            return response
+        usage.retry(str(response.status_code))
+        indicated = response.headers.get("Retry-After", "")
+        backoff = float(indicated) if indicated.isdigit() else min(max(backoff * 2, MIN_WAIT), MAX_WAIT)
+    raise AssertionError("unreachable: the last attempt always returns or raises")
 
 
-def registros_do_orgao(
+def agency_records(
     cnpj: str,
-    inicio: date,
-    fim: date,
-    ritmo: Ritmo = RITMO,
-    cliente: httpx.Client | None = None,
-    medicao: Medicao | None = None,
+    start: date,
+    end: date,
+    pacer: Pacer = PACER,
+    client: httpx.Client | None = None,
+    usage: Usage | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Baixa do PNCP os registros de contratação de um órgão numa janela de datas.
+    """Download from the PNCP the purchase records of one agency in a date window.
 
-    A API exige a modalidade, então a busca percorre todas. HTTP 204 é o "sem
-    resultado" que a API devolve; qualquer outro status diferente de 200 é falha
-    e fica registrado.
+    The API requires the procurement method, so the search goes through all of them. HTTP 204
+    is the "no results" the API returns; any other status that is not 200 is a failure
+    and is recorded.
 
     Args:
-        cnpj: CNPJ do órgão, só dígitos.
-        inicio: Primeiro dia da janela de publicação.
-        fim: Último dia da janela.
-        ritmo: Espaçamento entre os pedidos (o padrão é o único do processo).
-        cliente: Cliente HTTP a usar.
-        medicao: Onde registrar pedidos, repetições e tempo, se informado.
+        cnpj: CNPJ of the agency, digits only.
+        start: First day of the publication window.
+        end: Last day of the window.
+        pacer: Spacing between requests (the default is the single one of the process).
+        client: HTTP client to use.
+        usage: Where to record requests, retries and time, if given.
 
     Returns:
-        Os registros como a API os devolve e as falhas (modalidade e motivo).
+        The records as the API returns them, and the failures (procurement method and reason).
     """
-    medicao = medicao or Medicao()
-    comeco = time.monotonic()
-    proprio = cliente is None
-    cliente = cliente or httpx.Client(timeout=60)
-    registros: list[dict[str, Any]] = []
-    falhas: list[str] = []
+    usage = usage or Usage()
+    began = time.monotonic()
+    own = client is None
+    client = client or httpx.Client(timeout=60)
+    records: list[dict[str, Any]] = []
+    failures: list[str] = []
     try:
-        for modalidade in MODALIDADES:
-            pagina, total_paginas = 1, 1
-            while pagina <= total_paginas:
-                parametros: dict[str, str | int] = {
-                    "dataInicial": inicio.strftime("%Y%m%d"),
-                    "dataFinal": fim.strftime("%Y%m%d"),
-                    "codigoModalidadeContratacao": modalidade,
+        for method in METHODS:
+            page, total_pages = 1, 1
+            while page <= total_pages:
+                params: dict[str, str | int] = {
+                    "dataInicial": start.strftime("%Y%m%d"),
+                    "dataFinal": end.strftime("%Y%m%d"),
+                    "codigoModalidadeContratacao": method,
                     "cnpj": cnpj,
-                    "pagina": pagina,
-                    "tamanhoPagina": TAMANHO_PAGINA,
+                    "pagina": page,
+                    "tamanhoPagina": PAGE_SIZE,
                 }
                 try:
-                    resposta = _consultar(cliente, parametros, ritmo, medicao)
-                except httpx.HTTPError as erro:
-                    falhas.append(f"modalidade {modalidade}, página {pagina}: {erro}")
+                    response = _query(client, params, pacer, usage)
+                except httpx.HTTPError as error:
+                    failures.append(f"method {method}, page {page}: {error}")
                     break
-                if resposta.status_code == 204:
+                if response.status_code == 204:
                     break
-                if resposta.status_code != 200:
-                    falhas.append(f"modalidade {modalidade}, página {pagina}: HTTP {resposta.status_code}")
+                if response.status_code != 200:
+                    failures.append(f"method {method}, page {page}: HTTP {response.status_code}")
                     break
                 try:
-                    dados = resposta.json()
-                except ValueError as erro:
-                    falhas.append(f"modalidade {modalidade}, página {pagina}: JSON ilegível ({erro})")
+                    data = response.json()
+                except ValueError as error:
+                    failures.append(f"method {method}, page {page}: unreadable JSON ({error})")
                     break
-                total_paginas = int(dados.get("totalPaginas") or 1)
-                registros.extend(dados.get("data") or [])
-                pagina += 1
+                total_pages = int(data.get("totalPaginas") or 1)
+                records.extend(data.get("data") or [])
+                page += 1
     finally:
-        medicao.segundos += time.monotonic() - comeco
-        if proprio:
-            cliente.close()
-    return registros, falhas
+        usage.seconds += time.monotonic() - began
+        if own:
+            client.close()
+    return records, failures
 
 
-def compras_de_registros(cnpj: str, registros: list[dict[str, Any]]) -> tuple[list[Compra], list[str]]:
-    """Converte registros do PNCP em compras, recusando os de outro órgão.
+def purchases_from_records(cnpj: str, records: list[dict[str, Any]]) -> tuple[list[Purchase], list[str]]:
+    """Convert PNCP records into purchases, rejecting those of another agency.
 
     Args:
-        cnpj: CNPJ do órgão consultado.
-        registros: Registros como a API os devolve.
+        cnpj: CNPJ of the queried agency.
+        records: Records as the API returns them.
 
     Returns:
-        As compras e as falhas (registro de outro órgão).
+        The purchases and the failures (record from another agency).
     """
-    compras: list[Compra] = []
-    falhas: list[str] = []
-    for registro in registros:
-        if registro.get("orgaoEntidade", {}).get("cnpj") != cnpj:
-            falhas.append(f"registro de outro órgão: {registro.get('numeroControlePNCP')}")
+    purchases: list[Purchase] = []
+    failures: list[str] = []
+    for record in records:
+        if record.get("orgaoEntidade", {}).get("cnpj") != cnpj:
+            failures.append(f"record from another agency: {record.get('numeroControlePNCP')}")
             continue
-        ano = registro.get("anoCompra")
-        numero_compra = str(registro.get("numeroCompra") or "")
-        compras.append(
-            Compra(
-                numero_controle=registro.get("numeroControlePNCP", ""),
-                numero=(int(numero_compra), int(ano)) if numero_compra.isdigit() and ano else None,
-                processo=numero_e_ano(registro.get("processo")),
-                modalidade=registro.get("modalidadeNome", ""),
-                objeto=(registro.get("objetoCompra") or "")[:200],
-                data_publicacao=registro.get("dataPublicacaoPncp", ""),
-                processo_texto=str(registro.get("processo") or ""),
-                sistema=str(registro.get("usuarioNome") or ""),
+        year = record.get("anoCompra")
+        purchase_number = str(record.get("numeroCompra") or "")
+        purchases.append(
+            Purchase(
+                control_number=record.get("numeroControlePNCP", ""),
+                number=(int(purchase_number), int(year)) if purchase_number.isdigit() and year else None,
+                process=number_and_year(record.get("processo")),
+                method=record.get("modalidadeNome", ""),
+                subject=(record.get("objetoCompra") or "")[:200],
+                published_on=record.get("dataPublicacaoPncp", ""),
+                process_text=str(record.get("processo") or ""),
+                system=str(record.get("usuarioNome") or ""),
             )
         )
-    return compras, falhas
+    return purchases, failures
 
 
-def compras_do_orgao(
+def agency_purchases(
     cnpj: str,
-    inicio: date,
-    fim: date,
-    ritmo: Ritmo = RITMO,
-    cliente: httpx.Client | None = None,
-) -> tuple[list[Compra], list[str]]:
-    """Baixa e converte as contratações de um órgão (``registros_do_orgao`` + ``compras_de_registros``).
+    start: date,
+    end: date,
+    pacer: Pacer = PACER,
+    client: httpx.Client | None = None,
+) -> tuple[list[Purchase], list[str]]:
+    """Download and convert the purchases of one agency (``agency_records`` + ``purchases_from_records``).
 
     Args:
-        cnpj: CNPJ do órgão, só dígitos.
-        inicio: Primeiro dia da janela de publicação.
-        fim: Último dia da janela.
-        ritmo: Espaçamento entre os pedidos.
-        cliente: Cliente HTTP a usar.
+        cnpj: CNPJ of the agency, digits only.
+        start: First day of the publication window.
+        end: Last day of the window.
+        pacer: Spacing between requests.
+        client: HTTP client to use.
 
     Returns:
-        As contratações e as falhas.
+        The purchases and the failures.
     """
-    registros, falhas = registros_do_orgao(cnpj, inicio, fim, ritmo, cliente)
-    compras, falhas_conversao = compras_de_registros(cnpj, registros)
-    return compras, falhas + falhas_conversao
+    records, failures = agency_records(cnpj, start, end, pacer, client)
+    purchases, conversion_failures = purchases_from_records(cnpj, records)
+    return purchases, failures + conversion_failures
 
 
-def orgaos_do_municipio(
-    codigo_ibge: str,
-    inicio: date,
-    fim: date,
-    modalidades: tuple[int, ...] = (6, 8),
-    ritmo: Ritmo = RITMO,
+def municipality_agencies(
+    ibge_code: str,
+    start: date,
+    end: date,
+    methods: tuple[int, ...] = (6, 8),
+    pacer: Pacer = PACER,
 ) -> dict[str, str]:
-    """Lista os órgãos que publicaram no PNCP com sede num município.
+    """List the agencies based in a municipality that published on the PNCP.
 
-    Serve para achar o CNPJ da prefeitura: o mesmo município tem câmara,
-    autarquias, consórcios e órgãos estaduais publicando com o mesmo código IBGE.
+    Used to find the CNPJ of the city hall: the same municipality has a city council,
+    local authorities, consortia and state agencies publishing with the same IBGE code.
 
     Args:
-        codigo_ibge: Código IBGE do município, 7 dígitos.
-        inicio: Primeiro dia da janela.
-        fim: Último dia da janela.
-        modalidades: Modalidades consultadas (pregão eletrônico e dispensa são as mais comuns).
-        ritmo: Espaçamento entre os pedidos.
+        ibge_code: IBGE code of the municipality, 7 digits.
+        start: First day of the window.
+        end: Last day of the window.
+        methods: Procurement methods queried (electronic *pregão* and *dispensa* are the most common).
+        pacer: Spacing between requests.
 
     Returns:
-        CNPJ → razão social, dos órgãos encontrados.
+        CNPJ → corporate name, of the agencies found.
     """
-    orgaos: dict[str, str] = {}
-    with httpx.Client(timeout=60) as cliente:
-        for modalidade in modalidades:
-            resposta = _consultar(
-                cliente,
+    agencies: dict[str, str] = {}
+    with httpx.Client(timeout=60) as client:
+        for method in methods:
+            response = _query(
+                client,
                 {
-                    "dataInicial": inicio.strftime("%Y%m%d"),
-                    "dataFinal": fim.strftime("%Y%m%d"),
-                    "codigoModalidadeContratacao": modalidade,
-                    "codigoMunicipioIbge": codigo_ibge,
+                    "dataInicial": start.strftime("%Y%m%d"),
+                    "dataFinal": end.strftime("%Y%m%d"),
+                    "codigoModalidadeContratacao": method,
+                    "codigoMunicipioIbge": ibge_code,
                     "pagina": 1,
-                    "tamanhoPagina": TAMANHO_PAGINA,
+                    "tamanhoPagina": PAGE_SIZE,
                 },
-                ritmo,
+                pacer,
             )
-            if resposta.status_code == 204:
+            if response.status_code == 204:
                 continue
-            resposta.raise_for_status()
-            for registro in resposta.json().get("data") or []:
-                orgao = registro.get("orgaoEntidade", {})
-                orgaos[orgao.get("cnpj", "")] = orgao.get("razaoSocial", "")
-    return orgaos
+            response.raise_for_status()
+            for record in response.json().get("data") or []:
+                agency = record.get("orgaoEntidade", {})
+                agencies[agency.get("cnpj", "")] = agency.get("razaoSocial", "")
+    return agencies
 
 
-def familia_modalidade(nome: str) -> str:
-    """Primeira palavra da modalidade, sem acento e em minúsculas.
+def method_family(name: str) -> str:
+    """First word of the procurement method, without accents and in lowercase.
 
-    O portal escreve "Concorrência Eletrônica" e o PNCP "Concorrência - Eletrônica";
-    os dois viram ``concorrencia``.
-
-    Args:
-        nome: Nome da modalidade.
-
-    Returns:
-        A família, ou texto vazio.
-    """
-    sem_acento = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode("ascii")
-    palavras = sem_acento.lower().replace("-", " ").split()
-    return palavras[0] if palavras else ""
-
-
-def _numero_do_processo(texto: str) -> int | None:
-    """Número de um processo sem ano, como ``"149"`` ou ``"179a"``.
+    The portal writes "Concorrência Eletrônica" and the PNCP "Concorrência - Eletrônica";
+    both become ``concorrencia``.
 
     Args:
-        texto: Processo como veio do PNCP.
+        name: Name of the procurement method.
 
     Returns:
-        O número, ou ``None`` se o texto não começar por dígitos ou tiver separador.
+        The family, or an empty string.
     """
-    achado = re.fullmatch(r"0*(\d+)[a-zA-Z]?", texto.strip())
-    return int(achado.group(1)) if achado else None
+    without_accents = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii")
+    words = without_accents.lower().replace("-", " ").split()
+    return words[0] if words else ""
 
 
-def _casar_sem_ano(compra: Compra, editais: list[Edital]) -> tuple[list[Edital], str]:
-    """Aplica os padrões de processo sem ano, na ordem, e para no primeiro que tiver candidato.
+def _process_number(text: str) -> int | None:
+    """Number of a process without the year, such as ``"149"`` or ``"179a"``.
 
     Args:
-        compra: Compra do PNCP com número legível e processo sem ano.
-        editais: Editais da cidade.
+        text: Process as it came from the PNCP.
 
     Returns:
-        Os candidatos do primeiro padrão que achou algum (vazio se nenhum) e o nome do padrão.
+        The number, or ``None`` if the text does not start with digits or has a separator.
     """
-    numero_processo = _numero_do_processo(compra.processo_texto)
-    familia = familia_modalidade(compra.modalidade)
-    mesma_familia = [e for e in editais if familia_modalidade(e.campos.get("Modalidade", "")) == familia]
+    match = re.fullmatch(r"0*(\d+)[a-zA-Z]?", text.strip())
+    return int(match.group(1)) if match else None
 
-    def chaves(edital: Edital) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
-        return numero_e_ano(edital.campos.get("Nº Licitação")), numero_e_ano(edital.campos.get("Nº Processo"))
 
-    if numero_processo is not None:
+def _match_without_year(purchase: Purchase, notices: list[Notice]) -> tuple[list[Notice], str]:
+    """Apply the patterns for a process without the year, in order, and stop at the first one with a candidate.
+
+    Args:
+        purchase: PNCP purchase with a readable number and a process without the year.
+        notices: Notices of the city.
+
+    Returns:
+        The candidates of the first pattern that found any (empty if none) and the name of the pattern.
+    """
+    process_number = _process_number(purchase.process_text)
+    family = method_family(purchase.method)
+    same_family = [n for n in notices if method_family(n.fields.get("Modalidade", "")) == family]
+
+    def keys(notice: Notice) -> tuple[tuple[int, int] | None, tuple[int, int] | None]:
+        return number_and_year(notice.fields.get("Nº Licitação")), number_and_year(notice.fields.get("Nº Processo"))
+
+    if process_number is not None:
         normal = [
-            e for e in mesma_familia
-            if chaves(e)[0] == compra.numero and (chaves(e)[1] or (None,))[0] == numero_processo
+            n for n in same_family
+            if keys(n)[0] == purchase.number and (keys(n)[1] or (None,))[0] == process_number
         ]
         if normal:
-            return normal, "processo sem ano"
-        trocado = [
-            e for e in mesma_familia
-            if chaves(e)[1] == compra.numero and (chaves(e)[0] or (None,))[0] == numero_processo
+            return normal, "process without the year"
+        swapped = [
+            n for n in same_family
+            if keys(n)[1] == purchase.number and (keys(n)[0] or (None,))[0] == process_number
         ]
-        if trocado:
-            return trocado, "números trocados"
-        if compra.numero is not None and numero_processo == compra.numero[0]:
-            return [e for e in mesma_familia if chaves(e)[0] == compra.numero], "processo repete o número"
+        if swapped:
+            return swapped, "numbers swapped"
+        if purchase.number is not None and process_number == purchase.number[0]:
+            return [n for n in same_family if keys(n)[0] == purchase.number], "process repeats the number"
     return [], ""
 
 
-def cruzar(editais: list[Edital], compras: list[Compra], janela: tuple[str, str]) -> Cruzamento:
-    """Procura cada contratação do PNCP entre os editais raspados.
+def cross_check_purchases(notices: list[Notice], purchases: list[Purchase], window: tuple[str, str]) -> CrossCheck:
+    """Look for each PNCP purchase among the scraped notices.
 
-    Chave forte: o número/ano da compra é o ``Nº Licitação`` do edital **e** o
-    processo/ano é o ``Nº Processo``. Número sozinho não basta: o mesmo número se
-    repete entre modalidades no mesmo ano (pregão 83/2026 e dispensa 83/2026).
+    Strong key: the purchase number/year is the notice's ``Nº Licitação`` **and** the
+    process/year is its ``Nº Processo``. The number alone is not enough: the same number
+    repeats across procurement methods in the same year (*pregão* 83/2026 and *dispensa* 83/2026).
 
-    Quando o processo no PNCP vem sem ano, valem os padrões de ``PADROES_SEM_ANO``,
-    contados à parte em ``casadas_aproximadas``.
+    When the process on the PNCP comes without the year, the patterns of ``YEARLESS_PATTERNS``
+    apply, counted separately in ``loosely_matched``.
 
     Args:
-        editais: Editais raspados da cidade.
-        compras: Contratações do PNCP do órgão.
-        janela: Datas da janela, para o relatório.
+        notices: Scraped notices of the city.
+        purchases: PNCP purchases of the agency.
+        window: Dates of the window, for the report.
 
     Returns:
-        O cruzamento, com cada compra classificada.
+        The cross-check, with each purchase classified.
     """
-    resultado = Cruzamento(janela=janela, compras=len(compras))
-    por_processo: dict[tuple[int, int], list[Edital]] = {}
-    for edital in editais:
-        chave = numero_e_ano(edital.campos.get("Nº Processo"))
-        if chave:
-            por_processo.setdefault(chave, []).append(edital)
-    for compra in compras:
-        if compra.numero is None:
-            resultado.sem_chave.append(compra.numero_controle)
+    result = CrossCheck(window=window, purchases=len(purchases))
+    by_process: dict[tuple[int, int], list[Notice]] = {}
+    for notice in notices:
+        key = number_and_year(notice.fields.get("Nº Processo"))
+        if key:
+            by_process.setdefault(key, []).append(notice)
+    for purchase in purchases:
+        if purchase.number is None:
+            result.keyless.append(purchase.control_number)
             continue
-        if compra.processo is not None:
-            candidatos = por_processo.get(compra.processo, [])
-            casados = [e for e in candidatos if numero_e_ano(e.campos.get("Nº Licitação")) == compra.numero]
-            if casados:
-                resultado.casadas.append((compra.numero_controle, casados[0].id_portal))
+        if purchase.process is not None:
+            matches = by_process.get(purchase.process, [])
+            paired = [n for n in matches if number_and_year(n.fields.get("Nº Licitação")) == purchase.number]
+            if paired:
+                result.matched.append((purchase.control_number, paired[0].portal_id))
                 continue
-            if candidatos:
-                resultado.so_processo.append((compra.numero_controle, candidatos[0].id_portal))
+            if matches:
+                result.process_only.append((purchase.control_number, matches[0].portal_id))
                 continue
         else:
-            candidatos, padrao = _casar_sem_ano(compra, editais)
-            if len(candidatos) == 1:
-                resultado.casadas_aproximadas.append((compra.numero_controle, candidatos[0].id_portal, padrao))
+            matches, pattern = _match_without_year(purchase, notices)
+            if len(matches) == 1:
+                result.loosely_matched.append((purchase.control_number, matches[0].portal_id, pattern))
                 continue
-            if candidatos:
-                resultado.sem_chave.append(compra.numero_controle)
+            if matches:
+                result.keyless.append(purchase.control_number)
                 continue
-        resultado.ausentes.append(compra)
-        if compra.modalidade.startswith(PREFIXOS_COMPETITIVOS):
-            resultado.ausentes_competitivas += 1
-    return resultado
+        result.missing.append(purchase)
+        if purchase.method.startswith(COMPETITIVE_PREFIXES):
+            result.missing_competitive += 1
+    return result

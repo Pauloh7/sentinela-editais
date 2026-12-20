@@ -17,7 +17,7 @@ jobs:
       - run: flake8
       - run: mypy
       - run: pytest
-      - name: README mutation tables match the tests
+      - name: Mutation tables in docs match the tests
         run: |
-          python scripts/tabela_mutacoes.py --en | python scripts/confere_tabela.py README.md
-          python scripts/tabela_mutacoes.py | python scripts/confere_tabela.py README.pt-BR.md
+          python scripts/mutation_table.py | python scripts/check_table.py docs/mutation-testing.md
+          python scripts/mutation_table.py --pt | python scripts/check_table.py docs/mutation-testing.pt-BR.md

@@ -1,0 +1,53 @@
+# City halls with an Instar portal and the notice module (/portal/editais/1 with the total and the CSV),
+# checked on 2026-12-18. Belford Roxo (0 notices) and Inocência (1 notice) are the cases of an empty and an
+# almost empty listing.
+#
+# ibge: the IBGE localities API.
+# cnpj: the agency "MUNICIPIO DE <NAME>" among those that published on the PNCP with that IBGE code
+#       (python -m sentinela.cli agencies <ibge>), checked on 2026-12-18.
+#       Macaubal did not show up in that search (pregão eletrônico, dispensa and inexigibilidade,
+#       180 days); its CNPJ comes from the footer of the city hall's site and the PNCP registers it as
+#       "MUNICIPIO DE MACAUBAL" (/api/pncp/v1/orgaos/51848943000100), checked on 2026-12-20.
+#
+# Carmo da Cachoeira came in on 2026-12-20 through the candidates command (verdict ok, latest notice
+# posted on 2026-12-07, CNPJ from the PNCP by the IBGE code, corporate name checked at
+# /api/pncp/v1/orgaos/18240135000190).
+#
+# The last 20 came in on 2026-12-20, the first stage of the 63 candidates approved that day
+# (scripts/candidates_querido_diario.py and the candidates command): collected again with the final
+# code, all with verdict ok, latest notice posted between 2026-11-09 and 2026-12-18 and the CNPJ from
+# the PNCP by the IBGE code; Águas de São Pedro's came from the site's footer, with the corporate name
+# checked in the PNCP's registry of agencies.
+cities:
+  - {name: Andradina, state: SP, host: "https://www.andradina.sp.gov.br", ibge: "3502101", cnpj: "44428506000171"}
+  - {name: Aparecida, state: SP, host: "https://www.aparecida.sp.gov.br", ibge: "3502507", cnpj: "46680518000114"}
+  - {name: Macaubal, state: SP, host: "https://macaubal.sp.gov.br", ibge: "3528106", cnpj: "51848943000100"}
+  - {name: Alto Alegre, state: SP, host: "https://www.altoalegre.sp.gov.br", ibge: "3501103", cnpj: "44440121000120"}
+  - {name: Arapeí, state: SP, host: "https://www.arapei.sp.gov.br", ibge: "3503158", cnpj: "65058984000107"}
+  - {name: Candeias, state: MG, host: "https://www.candeias.mg.gov.br", ibge: "3112000", cnpj: "17888090000100"}
+  - {name: Costa Rica, state: MS, host: "https://www.costarica.ms.gov.br", ibge: "5003256", cnpj: "15389596000130"}
+  - {name: Itapuí, state: SP, host: "https://www.itapui.sp.gov.br", ibge: "3522901", cnpj: "46189726000115"}
+  - {name: Januária, state: MG, host: "https://www.januaria.mg.gov.br", ibge: "3135209", cnpj: "21461546000110"}
+  - {name: Inocência, state: MS, host: "https://www.inocencia.ms.gov.br", ibge: "5004403", cnpj: "03342938000188"}
+  - {name: Belford Roxo, state: RJ, host: "https://www.belfordr.instartecnologia.com.br", ibge: "3300456", cnpj: "39485438000142"}
+  - {name: Carmo da Cachoeira, state: MG, host: "https://www.carmodacachoeira.mg.gov.br", ibge: "3113909", cnpj: "18240135000190"}
+  - {name: Onça de Pitangui, state: MG, host: "https://www.oncadopitangui.mg.gov.br", ibge: "3145802", cnpj: "18313858000171"}
+  - {name: Salinas, state: MG, host: "https://www.salinas.mg.gov.br", ibge: "3157005", cnpj: "24359333000170"}
+  - {name: Várzea da Palma, state: MG, host: "https://www.varzeadapalma.mg.gov.br", ibge: "3170800", cnpj: "18279059000126"}
+  - {name: Taiobeiras, state: MG, host: "https://www.taiobeiras.mg.gov.br", ibge: "3168002", cnpj: "18017384000110"}
+  - {name: Juatuba, state: MG, host: "https://www.juatuba.mg.gov.br", ibge: "3136652", cnpj: "64487614000122"}
+  - {name: Carmo do Rio Claro, state: MG, host: "https://www.carmodorioclaro.mg.gov.br", ibge: "3114402", cnpj: "18243287000146"}
+  - {name: Cachoeira do Sul, state: RS, host: "https://www.cachoeiradosul.rs.gov.br", ibge: "4303004", cnpj: "87530978000143"}
+  - {name: Vera Cruz, state: RS, host: "https://www.veracruz.rs.gov.br", ibge: "4322707", cnpj: "98661366000106"}
+  - {name: Santo Antônio do Paraíso, state: PR, host: "https://www.pmsantoantoniodoparaiso.pr.gov.br", ibge: "4124301", cnpj: "75832170000131"}
+  - {name: Itápolis, state: SP, host: "https://www.itapolis.sp.gov.br", ibge: "3522703", cnpj: "49979255000137"}
+  - {name: Avanhandava, state: SP, host: "https://www.avanhandava.sp.gov.br", ibge: "3504404", cnpj: "45665890000199"}
+  - {name: Águas de São Pedro, state: SP, host: "https://www.aguasdesaopedro.sp.gov.br", ibge: "3500600", cnpj: "45739174000109"}
+  - {name: Eldorado, state: SP, host: "https://www.eldorado.sp.gov.br", ibge: "3514809", cnpj: "45089885000185"}
+  - {name: Iepê, state: SP, host: "https://www.iepe.sp.gov.br", ibge: "3519907", cnpj: "49345911000140"}
+  - {name: Glicério, state: SP, host: "https://www.glicerio.sp.gov.br", ibge: "3517109", cnpj: "44441475000199"}
+  - {name: Valparaíso, state: SP, host: "https://www.valparaiso.sp.gov.br", ibge: "3556305", cnpj: "72836588000129"}
+  - {name: Tapiraí, state: SP, host: "https://www.tapirai.sp.gov.br", ibge: "3553500", cnpj: "46634465000103"}
+  - {name: João Ramalho, state: SP, host: "https://www.joaoramalho.sp.gov.br", ibge: "3525607", cnpj: "46444790000103"}
+  - {name: Santa Ernestina, state: SP, host: "https://www.santaernestina.sp.gov.br", ibge: "3546504", cnpj: "45374469000129"}
+  - {name: Votorantim, state: SP, host: "https://www.votorantim.sp.gov.br", ibge: "3557006", cnpj: "46634051000176"}

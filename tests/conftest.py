@@ -1,4 +1,4 @@
-"""Páginas reais salvas e montagem de uma cidade de uma página para os testes."""
+"""Saved real pages, and a one-page city built from them for the tests."""
 
 from __future__ import annotations
 
@@ -7,85 +7,85 @@ from pathlib import Path
 
 import pytest
 
-from sentinela.instar import ErroEstrutura, ler_csv, ler_pagina
-from sentinela.modelos import LinhaCsv, ResultadoCidade
-from sentinela.verificacao import verificar_cidade
+from sentinela.instar import StructureError, read_csv, read_page
+from sentinela.models import CsvRow, CityResult
+from sentinela.verification import verify_city
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def ler_fixture(nome: str) -> str:
-    """Lê uma página salva como texto.
+def read_fixture(name: str) -> str:
+    """Read a saved page as text.
 
     Args:
-        nome: Nome do arquivo em ``tests/fixtures``.
+        name: File name in ``tests/fixtures``.
 
     Returns:
-        O conteúdo decodificado em UTF-8.
+        The content decoded as UTF-8.
     """
-    return (FIXTURES / nome).read_text(encoding="utf-8")
+    return (FIXTURES / name).read_text(encoding="utf-8")
 
 
-def ler_fixture_bytes(nome: str) -> bytes:
-    """Lê um arquivo salvo como bytes.
+def read_fixture_bytes(name: str) -> bytes:
+    """Read a saved file as bytes.
 
     Args:
-        nome: Nome do arquivo em ``tests/fixtures``.
+        name: File name in ``tests/fixtures``.
 
     Returns:
-        Os bytes do arquivo.
+        The file bytes.
     """
-    return (FIXTURES / nome).read_bytes()
+    return (FIXTURES / name).read_bytes()
 
 
-def como_pagina_unica(html: str) -> str:
-    """Transforma uma página cheia (50 itens) numa listagem de página única.
+def as_single_page(html: str) -> str:
+    """Turn a full page (50 items) into a single-page listing.
 
-    Troca o total informado por 50 e tira o campo de paginação, para que a
-    página real sozinha forme uma cidade coerente.
+    Replaces the reported total with 50 and removes the pagination field, so that the
+    real page alone makes a consistent city.
 
     Args:
-        html: HTML da página 1 de uma listagem maior.
+        html: HTML of page 1 of a longer listing.
 
     Returns:
-        O HTML ajustado.
+        The adjusted HTML.
     """
     html = re.sub(r'(<span class="sw_qtde_resultados">)\d+(</span>)', r"\g<1>50\g<2>", html, count=1)
     return re.sub(r'<input type="number"[^>]*id="campoPaginacao"[^>]*>', "", html, count=1)
 
 
-def verificar_uma_pagina(html: str, csv: bytes | None) -> ResultadoCidade:
-    """Lê e verifica uma cidade de uma página só.
+def verify_single_page(html: str, csv: bytes | None) -> CityResult:
+    """Read and verify a city with a single page.
 
     Args:
-        html: HTML da única página.
-        csv: Bytes do CSV da página, ou ``None`` para simular CSV ausente.
+        html: HTML of the only page.
+        csv: Bytes of the page's CSV, or ``None`` to simulate a missing CSV.
 
     Returns:
-        O resultado da verificação.
+        The verification result.
 
     Raises:
-        ErroEstrutura: Se a página não tiver a área de listagem.
+        StructureError: If the page has no listing area.
     """
-    pagina = ler_pagina(html, "https://exemplo/portal/editais/1", 1)
-    linhas: list[LinhaCsv] | ErroEstrutura
+    page = read_page(html, "https://example/portal/editais/1", 1)
+    lines: list[CsvRow] | StructureError
     if csv is None:
-        linhas = ErroEstrutura("CSV não baixado")
+        lines = StructureError("CSV not downloaded")
     else:
         try:
-            linhas = ler_csv(csv)
-        except ErroEstrutura as erro:
-            linhas = erro
-    return verificar_cidade("Teste", "https://exemplo", [pagina], [linhas])
+            lines = read_csv(csv)
+        except StructureError as error:
+            lines = error
+    return verify_city("Test", "https://example", [page], [lines])
 
 
 @pytest.fixture
-def pagina_unica() -> str:
-    """Página 1 real de Andradina (18/12/2026), ajustada para página única."""
-    return como_pagina_unica(ler_fixture("andradina_p1.html"))
+def single_page() -> str:
+    """Real page 1 of Andradina (2026-12-18), adjusted to a single page."""
+    return as_single_page(read_fixture("andradina_p1.html"))
 
 
 @pytest.fixture
-def csv_pagina_unica() -> bytes:
-    """CSV real da página 1 de Andradina, baixado na mesma sessão da página."""
-    return ler_fixture_bytes("andradina_p1.csv")
+def single_page_csv() -> bytes:
+    """Real CSV of page 1 of Andradina, downloaded in the same session as the page."""
+    return read_fixture_bytes("andradina_p1.csv")

@@ -1,4 +1,4 @@
-"""Cruzamento com o PNCP e leitura das respostas da API."""
+"""Cross-check against the PNCP and reading of the API responses."""
 
 from __future__ import annotations
 
@@ -11,94 +11,94 @@ import httpx
 import pytest
 
 from sentinela import pncp
-from sentinela.modelos import Edital
-from sentinela.pncp import Compra, compras_do_orgao, cruzar
+from sentinela.models import Notice
+from sentinela.pncp import Purchase, agency_purchases, cross_check_purchases
 
-SEM_RITMO = pncp.Ritmo(0)
-"""Ritmo sem espera, para os testes com transporte falso."""
-
-
-def _edital(id_portal: int, licitacao: str, processo: str, modalidade: str = "Pregão Eletrônico") -> Edital:
-    """Monta um edital mínimo para o cruzamento.
-
-    Args:
-        id_portal: Id do edital no portal.
-        licitacao: Valor de ``Nº Licitação``.
-        processo: Valor de ``Nº Processo``.
-        modalidade: Modalidade.
-
-    Returns:
-        O edital.
-    """
-    campos = {"Nº Licitação": licitacao, "Nº Processo": processo, "Modalidade": modalidade}
-    return Edital(id_portal, "t", "d", campos, "Aberto", None, False)
+NO_PACER = pncp.Pacer(0)
+"""Pacer without waiting, for the tests with a fake transport."""
 
 
-def _compra(numero: tuple[int, int] | None, processo: tuple[int, int] | None, modalidade: str) -> Compra:
-    """Monta uma compra do PNCP.
+def _notice(portal_id: int, procurement: str, process: str, method: str = "Pregão Eletrônico") -> Notice:
+    """Build a minimal notice for the cross-check.
 
     Args:
-        numero: (número, ano) da compra.
-        processo: (número, ano) do processo.
-        modalidade: Nome da modalidade no PNCP.
+        portal_id: Id of the notice on the portal.
+        procurement: Value of ``Nº Licitação``.
+        process: Value of ``Nº Processo``.
+        method: Procurement method.
 
     Returns:
-        A compra.
+        The notice.
     """
-    return Compra(f"pncp-{numero}-{processo}", numero, processo, modalidade, "objeto", "2026-12-01")
+    fields = {"Nº Licitação": procurement, "Nº Processo": process, "Modalidade": method}
+    return Notice(portal_id, "t", "d", fields, "Aberto", None, False)
 
 
-def test_casa_por_numero_e_processo() -> None:
-    """Número e processo iguais casam (Andradina: pregão 83/2026, processo 104/2026)."""
-    resultado = cruzar(
-        [_edital(1, "83/2026", "104/2026")],
-        [_compra((83, 2026), (104, 2026), "Pregão - Eletrônico")],
+def _purchase(number: tuple[int, int] | None, process: tuple[int, int] | None, method: str) -> Purchase:
+    """Build a PNCP purchase.
+
+    Args:
+        number: (number, year) of the purchase.
+        process: (number, year) of the process.
+        method: Name of the procurement method on the PNCP.
+
+    Returns:
+        The purchase.
+    """
+    return Purchase(f"pncp-{number}-{process}", number, process, method, "subject", "2026-12-01")
+
+
+def test_matches_by_number_and_process() -> None:
+    """Equal number and process match (Andradina: *pregão* 83/2026, process 104/2026)."""
+    result = cross_check_purchases(
+        [_notice(1, "83/2026", "104/2026")],
+        [_purchase((83, 2026), (104, 2026), "Pregão - Eletrônico")],
         ("a", "b"),
     )
-    assert resultado.casadas == [("pncp-(83, 2026)-(104, 2026)", 1)]
-    assert resultado.ausentes == []
+    assert result.matched == [("pncp-(83, 2026)-(104, 2026)", 1)]
+    assert result.missing == []
 
 
-def test_mesmo_numero_em_outra_modalidade_nao_casa() -> None:
-    """Dispensa 83/2026 não pode casar com o pregão 83/2026 de outro processo."""
-    resultado = cruzar(
-        [_edital(1, "83/2026", "104/2026")],
-        [_compra((83, 2026), (1679, 2026), "Dispensa")],
+def test_same_number_in_another_method_does_not_match() -> None:
+    """*Dispensa* 83/2026 must not match *pregão* 83/2026 of another process."""
+    result = cross_check_purchases(
+        [_notice(1, "83/2026", "104/2026")],
+        [_purchase((83, 2026), (1679, 2026), "Dispensa")],
         ("a", "b"),
     )
-    assert resultado.casadas == []
-    assert len(resultado.ausentes) == 1
-    assert resultado.ausentes_competitivas == 0
+    assert result.matched == []
+    assert len(result.missing) == 1
+    assert result.missing_competitive == 0
 
 
-def test_processo_igual_com_numero_diferente_fica_separado() -> None:
-    """Processo igual e número diferente não é casamento; fica em ``so_processo`` para conferência."""
-    resultado = cruzar(
-        [_edital(7, "90/2026", "111/2026")],
-        [_compra((89, 2026), (111, 2026), "Pregão - Eletrônico")],
+def test_same_process_with_another_number_is_kept_apart() -> None:
+    """Same process with another number is not a match; it goes to ``process_only`` to be checked."""
+    result = cross_check_purchases(
+        [_notice(7, "90/2026", "111/2026")],
+        [_purchase((89, 2026), (111, 2026), "Pregão - Eletrônico")],
         ("a", "b"),
     )
-    assert resultado.casadas == []
-    assert resultado.so_processo == [("pncp-(89, 2026)-(111, 2026)", 7)]
+    assert result.matched == []
+    assert result.process_only == [("pncp-(89, 2026)-(111, 2026)", 7)]
 
 
-def test_pregao_ausente_conta_como_competitivo() -> None:
-    """Pregão do PNCP sem edital no portal conta entre as ausências com disputa."""
-    resultado = cruzar([], [_compra((89, 2026), (110, 2026), "Pregão - Eletrônico")], ("a", "b"))
-    assert resultado.ausentes_competitivas == 1
+def test_missing_pregao_counts_as_competitive() -> None:
+    """A PNCP *pregão* with no notice on the portal counts among the competitive missing purchases."""
+    result = cross_check_purchases([], [_purchase((89, 2026), (110, 2026), "Pregão - Eletrônico")], ("a", "b"))
+    assert result.missing_competitive == 1
 
 
-def test_compras_do_orgao_trata_204_429_e_outro_orgao() -> None:
-    """204 é zero, 429 é repetido, e registro de outro CNPJ é recusado e anotado."""
-    chamadas: list[int] = []
+def test_agency_purchases_handles_204_429_and_another_agency() -> None:
+    """204 is zero, 429 is retried, and a record of another CNPJ is rejected and noted."""
+    calls: list[int] = []
 
-    def responder(pedido: httpx.Request) -> httpx.Response:
-        modalidade = int(pedido.url.params["codigoModalidadeContratacao"])
-        chamadas.append(modalidade)
-        if modalidade == 6 and chamadas.count(6) == 1:
+    def respond(request: httpx.Request) -> httpx.Response:
+        method = int(request.url.params["codigoModalidadeContratacao"])
+        calls.append(method)
+        if method == 6 and calls.count(6) == 1:
             return httpx.Response(429, headers={"Retry-After": "0"})
-        if modalidade == 6:
-            dados = {
+        if method == 6:
+            data = {
                 "totalPaginas": 1,
                 "data": [
                     {
@@ -113,184 +113,194 @@ def test_compras_do_orgao_trata_204_429_e_outro_orgao() -> None:
                     {"numeroControlePNCP": "b", "orgaoEntidade": {"cnpj": "2"}},
                 ],
             }
-            return httpx.Response(200, content=json.dumps(dados).encode())
+            return httpx.Response(200, content=json.dumps(data).encode())
         return httpx.Response(204)
 
-    with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
-        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
-    assert [c.numero for c in compras] == [(83, 2026)]
-    assert compras[0].processo == (104, 2026)
-    assert compras[0].sistema == "Compras.gov.br"
-    assert falhas == ["registro de outro órgão: b"]
-    assert chamadas.count(6) == 2
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        purchases, failures = agency_purchases(
+            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
+        )
+    assert [c.number for c in purchases] == [(83, 2026)]
+    assert purchases[0].process == (104, 2026)
+    assert purchases[0].system == "Compras.gov.br"
+    assert failures == ["record from another agency: b"]
+    assert calls.count(6) == 2
 
 
-def test_compras_do_orgao_registra_status_inesperado() -> None:
-    """Status que não é 200, 204 nem passageiro vira falha na primeira tentativa, não lista vazia."""
-    chamadas: list[int] = []
+def test_agency_purchases_records_unexpected_status() -> None:
+    """A status that is not 200, 204 or transient becomes a failure on the first attempt, not an empty list."""
+    calls: list[int] = []
 
-    def responder(pedido: httpx.Request) -> httpx.Response:
-        chamadas.append(1)
+    def respond(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
         return httpx.Response(400)
 
-    with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
-        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
-    assert compras == []
-    assert len(falhas) == 20
-    assert len(chamadas) == 20
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        purchases, failures = agency_purchases(
+            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
+        )
+    assert purchases == []
+    assert len(failures) == 20
+    assert len(calls) == 20
 
 
 @pytest.fixture
-def sem_espera(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """Troca as esperas do PNCP por um registro, para os testes de repetição não dormirem.
+def no_wait(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Replace the PNCP waits with a record, so the retry tests do not sleep.
 
     Args:
-        monkeypatch: Fixture do pytest.
+        monkeypatch: pytest fixture.
 
     Returns:
-        As esperas pedidas, em segundos.
+        The requested waits, in seconds.
     """
-    esperas: list[float] = []
-    monkeypatch.setattr("sentinela.pncp.time.sleep", esperas.append)
-    return esperas
+    waits: list[float] = []
+    monkeypatch.setattr("sentinela.pncp.time.sleep", waits.append)
+    return waits
 
 
-@pytest.mark.parametrize("falha", [503, 502, httpx.ConnectError("recusada"), httpx.ReadTimeout("lenta")])
-def test_5xx_e_queda_de_conexao_sao_repetidos(falha: int | httpx.HTTPError, sem_espera: list[float]) -> None:
-    """503 e queda de conexão na primeira tentativa: a segunda dá certo, sem falha, e a medição conta a repetição."""
-    chamadas: list[int] = []
+@pytest.mark.parametrize("failure", [503, 502, httpx.ConnectError("refused"), httpx.ReadTimeout("slow")])
+def test_5xx_and_connection_drop_are_retried(failure: int | httpx.HTTPError, no_wait: list[float]) -> None:
+    """503 or a connection drop on the first attempt: the second succeeds, with no failure, and the usage counts the
+    retry."""
+    calls: list[int] = []
 
-    def responder(pedido: httpx.Request) -> httpx.Response:
-        modalidade = int(pedido.url.params["codigoModalidadeContratacao"])
-        chamadas.append(modalidade)
-        if modalidade == 6 and chamadas.count(6) == 1:
-            if isinstance(falha, int):
-                return httpx.Response(falha)
-            raise falha
+    def respond(request: httpx.Request) -> httpx.Response:
+        method = int(request.url.params["codigoModalidadeContratacao"])
+        calls.append(method)
+        if method == 6 and calls.count(6) == 1:
+            if isinstance(failure, int):
+                return httpx.Response(failure)
+            raise failure
         return httpx.Response(204)
 
-    medicao = pncp.Medicao()
-    with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
-        registros, falhas = pncp.registros_do_orgao(
-            "1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente, medicao=medicao
+    usage = pncp.Usage()
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        records, failures = pncp.agency_records(
+            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client, usage=usage
         )
-    assert (registros, falhas) == ([], [])
-    assert chamadas.count(6) == 2
-    motivo = str(falha) if isinstance(falha, int) else type(falha).__name__
-    assert medicao.repeticoes == {motivo: 1}
-    assert medicao.pedidos == 21
-    assert pncp.ESPERA_MINIMA in sem_espera
+    assert (records, failures) == ([], [])
+    assert calls.count(6) == 2
+    reason = str(failure) if isinstance(failure, int) else type(failure).__name__
+    assert usage.retries == {reason: 1}
+    assert usage.requests == 21
+    assert pncp.MIN_WAIT in no_wait
 
 
-def test_503_em_todas_as_tentativas_e_falha(sem_espera: list[float]) -> None:
-    """Se o 503 não passa, cada modalidade gasta as tentativas e vira falha; nenhuma vira "sem resultado"."""
-    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as cliente:
-        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
-    assert compras == []
-    assert falhas == [f"modalidade {m}, página 1: HTTP 503" for m in range(1, 21)]
-    assert len(sem_espera) == 20 * (pncp.TENTATIVAS - 1)
-    assert max(sem_espera) <= pncp.ESPERA_MAXIMA
+def test_503_on_every_attempt_is_a_failure(no_wait: list[float]) -> None:
+    """If the 503 does not clear, each method uses up its attempts and becomes a failure; none becomes "no results"."""
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
+        purchases, failures = agency_purchases(
+            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
+        )
+    assert purchases == []
+    assert failures == [f"method {m}, page 1: HTTP 503" for m in range(1, 21)]
+    assert len(no_wait) == 20 * (pncp.ATTEMPTS - 1)
+    assert max(no_wait) <= pncp.MAX_WAIT
 
 
-def test_queda_de_conexao_em_todas_as_tentativas_e_falha(sem_espera: list[float]) -> None:
-    """Conexão que cai em todas as tentativas vira falha da modalidade."""
-    def cair(pedido: httpx.Request) -> httpx.Response:
-        raise httpx.RemoteProtocolError("fechada sem resposta")
+def test_connection_drop_on_every_attempt_is_a_failure(no_wait: list[float]) -> None:
+    """A connection that drops on every attempt becomes a failure of the method."""
+    def drop(request: httpx.Request) -> httpx.Response:
+        raise httpx.RemoteProtocolError("closed without a response")
 
-    with httpx.Client(transport=httpx.MockTransport(cair)) as cliente:
-        _, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
-    assert len(falhas) == 20
-    assert all("fechada sem resposta" in falha for falha in falhas)
-
-
-def test_json_ilegivel_e_falha() -> None:
-    """Resposta 200 que não é JSON vira falha da modalidade, sem derrubar a consulta do órgão."""
-    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"<html>"))) as cliente:
-        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
-    assert compras == []
-    assert len(falhas) == 20
-    assert all("JSON ilegível" in falha for falha in falhas)
+    with httpx.Client(transport=httpx.MockTransport(drop)) as client:
+        _, failures = agency_purchases("1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client)
+    assert len(failures) == 20
+    assert all("closed without a response" in failure for failure in failures)
 
 
-def _compra_sem_ano(numero: tuple[int, int], processo: str, modalidade: str) -> Compra:
-    """Compra do PNCP com processo sem ano.
+def test_unreadable_json_is_a_failure() -> None:
+    """A 200 response that is not JSON becomes a failure of the method, without bringing down the agency's query."""
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"<html>"))) as client:
+        purchases, failures = agency_purchases(
+            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
+        )
+    assert purchases == []
+    assert len(failures) == 20
+    assert all("unreadable JSON" in failure for failure in failures)
+
+
+def _yearless_purchase(number: tuple[int, int], process: str, method: str) -> Purchase:
+    """PNCP purchase with a process without the year.
 
     Args:
-        numero: (número, ano) da compra.
-        processo: Processo como texto, sem ano.
-        modalidade: Nome da modalidade no PNCP.
+        number: (number, year) of the purchase.
+        process: Process as text, without the year.
+        method: Name of the procurement method on the PNCP.
 
     Returns:
-        A compra.
+        The purchase.
     """
-    return Compra(f"pncp-{numero}-{processo}", numero, None, modalidade, "objeto", "2026-12-01", processo)
+    return Purchase(f"pncp-{number}-{process}", number, None, method, "subject", "2026-12-01", process)
 
 
-def test_processo_sem_ano_casa_pelo_numero_do_processo() -> None:
-    """Januária: pregão 53/2026, processo "185", tem dois editais 53/2026; só um tem o processo 185."""
-    compra = _compra_sem_ano((53, 2026), "185", "Pregão - Eletrônico")
-    editais = [_edital(3244, "53/2026", "12/2026"), _edital(3308, "53/2026", "185/2026")]
-    resultado = cruzar(editais, [compra], ("a", "b"))
-    assert resultado.casadas_aproximadas == [(compra.numero_controle, 3308, "processo sem ano")]
+def test_process_without_year_matches_by_process_number() -> None:
+    """Januária: *pregão* 53/2026, process "185", has two notices 53/2026; only one has process 185."""
+    purchase = _yearless_purchase((53, 2026), "185", "Pregão - Eletrônico")
+    notices = [_notice(3244, "53/2026", "12/2026"), _notice(3308, "53/2026", "185/2026")]
+    result = cross_check_purchases(notices, [purchase], ("a", "b"))
+    assert result.loosely_matched == [(purchase.control_number, 3308, "process without the year")]
 
 
-def test_numeros_trocados_entre_compra_e_processo() -> None:
-    """Januária: PNCP diz pregão 166/2026, processo "43"; o portal tem licitação 43/2026, processo 166/2026."""
-    compra = _compra_sem_ano((166, 2026), "43", "Pregão - Eletrônico")
-    resultado = cruzar([_edital(3298, "43/2026", "166/2026")], [compra], ("a", "b"))
-    assert resultado.casadas_aproximadas == [(compra.numero_controle, 3298, "números trocados")]
+def test_numbers_swapped_between_purchase_and_process() -> None:
+    """Januária: the PNCP says *pregão* 166/2026, process "43"; the portal has procurement 43/2026, process 166/2026."""
+    purchase = _yearless_purchase((166, 2026), "43", "Pregão - Eletrônico")
+    result = cross_check_purchases([_notice(3298, "43/2026", "166/2026")], [purchase], ("a", "b"))
+    assert result.loosely_matched == [(purchase.control_number, 3298, "numbers swapped")]
 
 
-def test_processo_repete_o_numero_da_compra() -> None:
-    """Alto Alegre: concorrência 5/2026 com processo "5"; o portal tem 5/2026 com processo 37/2026."""
-    compra = _compra_sem_ano((5, 2026), "5", "Concorrência - Eletrônica")
-    resultado = cruzar([_edital(1006, "5/2026", "37/2026", "Concorrência Eletrônica")], [compra], ("a", "b"))
-    assert resultado.casadas_aproximadas == [(compra.numero_controle, 1006, "processo repete o número")]
+def test_process_repeats_the_purchase_number() -> None:
+    """Alto Alegre: *concorrência* 5/2026 with process "5"; the portal has 5/2026 with process 37/2026."""
+    purchase = _yearless_purchase((5, 2026), "5", "Concorrência - Eletrônica")
+    notices = [_notice(1006, "5/2026", "37/2026", "Concorrência Eletrônica")]
+    result = cross_check_purchases(notices, [purchase], ("a", "b"))
+    assert result.loosely_matched == [(purchase.control_number, 1006, "process repeats the number")]
 
 
-def test_processo_sem_ano_nao_casa_com_outra_modalidade() -> None:
-    """Pregão 5/2026 no portal não serve para a dispensa 5/2026, processo "5", do PNCP."""
-    resultado = cruzar(
-        [_edital(9, "5/2026", "37/2026", "Pregão Eletrônico")],
-        [_compra_sem_ano((5, 2026), "5", "Dispensa")],
+def test_process_without_year_does_not_match_another_method() -> None:
+    """*Pregão* 5/2026 on the portal does not serve for the PNCP *dispensa* 5/2026, process "5"."""
+    result = cross_check_purchases(
+        [_notice(9, "5/2026", "37/2026", "Pregão Eletrônico")],
+        [_yearless_purchase((5, 2026), "5", "Dispensa")],
         ("a", "b"),
     )
-    assert resultado.casadas_aproximadas == []
-    assert len(resultado.ausentes) == 1
+    assert result.loosely_matched == []
+    assert len(result.missing) == 1
 
 
-def test_processo_repetido_com_dois_candidatos_fica_sem_chave() -> None:
-    """Dois editais 5/2026 da mesma família e processo que só repete o número: não escolhe."""
-    compra = _compra_sem_ano((5, 2026), "5", "Pregão - Eletrônico")
-    editais = [_edital(1, "5/2026", "10/2026"), _edital(2, "5/2026", "11/2026", "Pregão Presencial")]
-    resultado = cruzar(editais, [compra], ("a", "b"))
-    assert resultado.casadas_aproximadas == []
-    assert resultado.sem_chave == [compra.numero_controle]
+def test_repeated_process_with_two_candidates_is_keyless() -> None:
+    """Two notices 5/2026 of the same family and a process that only repeats the number: no choice is made."""
+    purchase = _yearless_purchase((5, 2026), "5", "Pregão - Eletrônico")
+    notices = [_notice(1, "5/2026", "10/2026"), _notice(2, "5/2026", "11/2026", "Pregão Presencial")]
+    result = cross_check_purchases(notices, [purchase], ("a", "b"))
+    assert result.loosely_matched == []
+    assert result.keyless == [purchase.control_number]
 
 
-def test_processo_sem_ano_diferente_de_tudo_e_ausente() -> None:
-    """Processo "334" sem edital com esse processo nem números trocados: não casa por número só."""
-    compra = _compra_sem_ano((215, 2026), "334", "Pregão - Eletrônico")
-    resultado = cruzar([_edital(1, "215/2026", "300/2026")], [compra], ("a", "b"))
-    assert resultado.casadas_aproximadas == []
-    assert len(resultado.ausentes) == 1
+def test_process_without_year_unlike_any_notice_is_missing() -> None:
+    """Process "334" with no notice having that process nor swapped numbers: it does not match by number alone."""
+    purchase = _yearless_purchase((215, 2026), "334", "Pregão - Eletrônico")
+    result = cross_check_purchases([_notice(1, "215/2026", "300/2026")], [purchase], ("a", "b"))
+    assert result.loosely_matched == []
+    assert len(result.missing) == 1
 
 
-def test_ritmo_espaca_pedidos_de_varias_linhas_de_execucao() -> None:
-    """Quatro linhas de execução pedindo juntas começam uma a uma, com o intervalo entre elas."""
-    ritmo = pncp.Ritmo(0.1)
-    inicios: list[float] = []
-    trava = threading.Lock()
+def test_pacer_spaces_requests_from_several_threads() -> None:
+    """Four threads requesting together start one by one, with the interval between them."""
+    pacer = pncp.Pacer(0.1)
+    starts: list[float] = []
+    lock = threading.Lock()
 
-    def pedir() -> None:
-        ritmo.esperar()
-        with trava:
-            inicios.append(time.monotonic())
+    def fetch() -> None:
+        pacer.wait()
+        with lock:
+            starts.append(time.monotonic())
 
-    linhas = [threading.Thread(target=pedir) for _ in range(4)]
-    for linha in linhas:
-        linha.start()
-    for linha in linhas:
-        linha.join()
-    inicios.sort()
-    assert all(b - a >= 0.09 for a, b in zip(inicios, inicios[1:]))
+    threads = [threading.Thread(target=fetch) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    starts.sort()
+    assert all(b - a >= 0.09 for a, b in zip(starts, starts[1:]))
