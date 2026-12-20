@@ -52,7 +52,7 @@ cities:
   - {name: Santa Ernestina, state: SP, host: "https://www.santaernestina.sp.gov.br", ibge: "3546504", cnpj: "45374469000129"}
   - {name: Votorantim, state: SP, host: "https://www.votorantim.sp.gov.br", ibge: "3557006", cnpj: "46634051000176"}
 #
-# portal: assesi (/licitacaolista.php and its JSON export). Five sites of the 29 found on 2026-12-20,
+# portal: assesi (/licitacaolista.php and its JSON export). Five of the Assesi sites found on 2026-12-20,
 # collected on that day with the final code: Tartarugalzinho, Tacima, Riachão and Canindé ok (128, 3,
 # 286 and 411 notices), Serraria confirmed_empty. The CNPJ is the one in each site's footer; for Tacima,
 # Serraria, Riachão and Canindé it is also the "MUNICIPIO DE <NAME>" found on the PNCP by the IBGE code.
