@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import threading
 import time
@@ -201,6 +202,7 @@ def test_503_on_every_attempt_is_a_failure(no_wait: list[float]) -> None:
 
 def test_connection_drop_on_every_attempt_is_a_failure(no_wait: list[float]) -> None:
     """A connection that drops on every attempt becomes a failure of the method."""
+
     def drop(request: httpx.Request) -> httpx.Response:
         raise httpx.RemoteProtocolError("closed without a response")
 
@@ -303,4 +305,4 @@ def test_pacer_spaces_requests_from_several_threads() -> None:
     for thread in threads:
         thread.join()
     starts.sort()
-    assert all(b - a >= 0.09 for a, b in zip(starts, starts[1:]))
+    assert all(b - a >= 0.09 for a, b in itertools.pairwise(starts))

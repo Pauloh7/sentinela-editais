@@ -5,12 +5,12 @@ from __future__ import annotations
 import dataclasses
 
 import pytest
-
 from conftest import read_fixture, read_fixture_bytes, verify_single_page
+
+from sentinela.contract import notice_violations
 from sentinela.instar import StructureError, read_csv, read_page
 from sentinela.models import Verdict
 from sentinela.text import normalize, number_and_year
-from sentinela.contract import notice_violations
 from sentinela.verification import _compare_csv
 
 

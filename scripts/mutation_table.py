@@ -12,11 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(ROOT / "scripts")]
 
-import translation  # noqa: E402
-from conftest import as_single_page, read_fixture, read_fixture_bytes, verify_single_page  # noqa: E402
-from sentinela.instar import StructureError  # noqa: E402
-from sentinela.models import Verdict  # noqa: E402
-from test_mutation import PAGE_MUTATIONS, EMPTY_MUTATIONS, _empty  # noqa: E402
+import translation
+from conftest import (
+    as_single_page,
+    read_fixture,
+    read_fixture_bytes,
+    verify_single_page,
+)
+from test_mutation import EMPTY_MUTATIONS, PAGE_MUTATIONS, _empty
+
+from sentinela.instar import StructureError
+from sentinela.models import Verdict
 
 
 def _rules(html: str, csv: bytes | None) -> tuple[str, str]:

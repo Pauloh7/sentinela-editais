@@ -12,7 +12,7 @@ import re
 
 from parsel import Selector
 
-from sentinela.models import Notice, CsvRow, ParsedPage
+from sentinela.models import CsvRow, Notice, ParsedPage
 from sentinela.text import normalize
 
 ITEMS_PER_PAGE = 50
@@ -107,13 +107,7 @@ def _read_fields(item: Selector) -> tuple[dict[str, str], list[str]]:
             problems.append(f"info line without a label: {_text(line)[:80]!r}")
             continue
         label = _text(labels[0]).rstrip(":").strip()
-        value = normalize(
-            " ".join(
-                _text(span)
-                for span in line.xpath("./span")
-                if span.root is not labels[0].root
-            )
-        )
+        value = normalize(" ".join(_text(span) for span in line.xpath("./span") if span.root is not labels[0].root))
         if label in fields:
             problems.append(f"label repeated in the item: {label!r}")
             continue
@@ -136,11 +130,7 @@ def _read_item(item: Selector) -> tuple[Notice | None, list[str]]:
         return None, [f"item without a recognizable id: {item.attrib.get('id')!r}"]
     portal_id = int(id_match.group(1))
 
-    link_ids = {
-        int(m.group(1))
-        for href in item.css("a::attr(href)").getall()
-        if (m := _DETAIL_LINK.match(href))
-    }
+    link_ids = {int(m.group(1)) for href in item.css("a::attr(href)").getall() if (m := _DETAIL_LINK.match(href))}
     if link_ids != {portal_id}:
         problems.append(f"ed{portal_id}: detail link points to {sorted(link_ids)}")
 
@@ -226,11 +216,7 @@ def read_page(html: str, url: str, page_number: int) -> ParsedPage:
     else:
         problems.append(f"unreadable result total: {total_texts!r}")
 
-    message = normalize(
-        " ".join(
-            area.css("div.sw_info_resultado_busca span:not(.sw_qtde_resultados)::text").getall()
-        )
-    )
+    message = normalize(" ".join(area.css("div.sw_info_resultado_busca span:not(.sw_qtde_resultados)::text").getall()))
 
     total_pages: int | None = None
     pages_attribute = selector.css("#campoPaginacao::attr(data-total-paginas)").get()
@@ -247,15 +233,9 @@ def read_page(html: str, url: str, page_number: int) -> ParsedPage:
         if notice is not None:
             notices.append(notice)
 
-    anchor_ids = {
-        int(m.group(1))
-        for href in area.css("a::attr(href)").getall()
-        if (m := _ANY_DETAIL_LINK.match(href))
-    }
+    anchor_ids = {int(m.group(1)) for href in area.css("a::attr(href)").getall() if (m := _ANY_DETAIL_LINK.match(href))}
     ids_on_page = {
-        int(m.group(1))
-        for href in selector.css("a::attr(href)").getall()
-        if (m := _ANY_DETAIL_LINK.match(href))
+        int(m.group(1)) for href in selector.css("a::attr(href)").getall() if (m := _ANY_DETAIL_LINK.match(href))
     }
     items_outside = len(selector.css("div.ed_edital")) - len(area.css("div.ed_edital"))
     if ids_on_page != anchor_ids or items_outside:

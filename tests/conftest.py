@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from sentinela.instar import StructureError, read_csv, read_page
-from sentinela.models import CsvRow, CityResult
+from sentinela.models import CityResult, CsvRow
 from sentinela.verification import verify_city
 
 FIXTURES = Path(__file__).parent / "fixtures"

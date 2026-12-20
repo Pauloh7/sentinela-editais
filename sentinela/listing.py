@@ -24,8 +24,21 @@ LIST_FILE = "notices.html"
 CSV_FILE = "notices.csv"
 """Name of the CSV written next to the page."""
 CSV_COLUMNS = (
-    "city", "run", "portal_id", "number", "process", "method", "status", "title", "subject",
-    "posted", "opening", "updated_on", "estimated_value", "awarded_value", "url",
+    "city",
+    "run",
+    "portal_id",
+    "number",
+    "process",
+    "method",
+    "status",
+    "title",
+    "subject",
+    "posted",
+    "opening",
+    "updated_on",
+    "estimated_value",
+    "awarded_value",
+    "url",
 )
 """CSV columns: the subject goes in full, and the dates as the portal shows them."""
 PORTAL_DATE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})(?: às (\d{2})h(\d{2}))?$")
@@ -90,10 +103,20 @@ def _csv_row(notice: dict[str, Any], host: str | None, run: str) -> list[Any]:
     """
     fields = notice.get("fields") or {}
     return [
-        notice["city"], run, notice["portal_id"], fields.get("Nº Licitação") or fields.get("Nº Edital"),
-        fields.get("Nº Processo"), fields.get("Modalidade"), notice.get("status"), notice.get("title"),
-        notice.get("description"), fields.get("Postagem"), fields.get("Realização"), notice.get("updated_at"),
-        notice.get("estimated_value"), notice.get("awarded_value"),
+        notice["city"],
+        run,
+        notice["portal_id"],
+        fields.get("Nº Licitação") or fields.get("Nº Edital"),
+        fields.get("Nº Processo"),
+        fields.get("Modalidade"),
+        notice.get("status"),
+        notice.get("title"),
+        notice.get("description"),
+        fields.get("Postagem"),
+        fields.get("Realização"),
+        notice.get("updated_at"),
+        notice.get("estimated_value"),
+        notice.get("awarded_value"),
         notice_url(host, notice["portal_id"]) if host else None,
     ]
 

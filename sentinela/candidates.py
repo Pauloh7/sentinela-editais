@@ -168,9 +168,7 @@ def confirm_cnpj(cnpj: str, name: str, client: httpx.Client, pacer: Pacer) -> bo
     return without_accents(response.json().get("razaoSocial") or "") == _municipality_name(name)
 
 
-def find_cnpj(
-    candidate: Candidate, client: httpx.Client, today: date, pacer: Pacer = PACER
-) -> tuple[str | None, str]:
+def find_cnpj(candidate: Candidate, client: httpx.Client, today: date, pacer: Pacer = PACER) -> tuple[str | None, str]:
     """Looks for the city hall's CNPJ on the PNCP and, if needed, in the site's footer.
 
     Args:
@@ -313,7 +311,8 @@ def run_candidates(
         str(c["ibge"]) for c in current_cities
     }
     pending = [
-        c for c in read_candidates(candidates_file)
+        c
+        for c in read_candidates(candidates_file)
         if urlsplit(c.host).netloc.removeprefix("www.") not in already_used and c.ibge not in already_used
     ][:limit]
     evaluations: list[Evaluation] = []

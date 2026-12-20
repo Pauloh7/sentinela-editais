@@ -18,14 +18,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
-from typing import TypeVar
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from sentinela.instar import ITEMS_PER_PAGE, StructureError, read_csv, read_page, page_url
-from sentinela.models import Finding, CsvRow, ParsedPage, Verdict
+from sentinela.instar import (
+    ITEMS_PER_PAGE,
+    StructureError,
+    page_url,
+    read_csv,
+    read_page,
+)
+from sentinela.models import CsvRow, Finding, ParsedPage, Verdict
 
 USER_AGENT = "sentinela-editais/0.1 (portfolio project; collecting public data)"
 DEFAULT_PAUSE = 2.0
@@ -33,8 +38,6 @@ DEFAULT_PAUSE = 2.0
 
 CONNECTION_DROPS = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
 """Network failures that get a retry: none of them carries a response from the portal."""
-
-T = TypeVar("T")
 
 
 @dataclass
@@ -44,6 +47,8 @@ class Collection:
     pages: list[ParsedPage] = field(default_factory=list)
     csvs: list[list[CsvRow] | StructureError] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
+    requests: int = 0
+    """HTTP requests sent to the portal, retries included."""
 
 
 def _store(folder: Path, name: str, content: bytes) -> None:
@@ -104,13 +109,13 @@ def _download(client: httpx.Client, url: str) -> httpx.Response:
     return response
 
 
-def _with_retry(fetch: Callable[[], T], pause: float, findings: list[Finding], label: str) -> T:
+def _with_retry[T](fetch: Callable[[], T], pause: float, collection: Collection, label: str) -> T:
     """Make a request and, if the connection drops, wait for the pause and try a second and last time.
 
     Args:
         fetch: Function that makes the request.
         pause: Seconds to wait before the second attempt.
-        findings: List that receives the note when the second attempt succeeds.
+        collection: Collection that counts the requests and receives the note when the second attempt succeeds.
         label: What was requested, for the note (e.g. ``page 14``).
 
     Returns:
@@ -119,12 +124,15 @@ def _with_retry(fetch: Callable[[], T], pause: float, findings: list[Finding], l
     Raises:
         httpx.HTTPError: If the second attempt also fails, or if the first one fails for another reason.
     """
+    collection.requests += 1
     try:
         return fetch()
     except CONNECTION_DROPS as error:
         time.sleep(pause)
+        collection.requests += 1
         result = fetch()
-        findings.append(Finding(Verdict.OK, "collection", f"{label}: downloaded on the 2nd attempt ({error})"))
+        detail = f"{label}: downloaded on the 2nd attempt ({error})"
+        collection.findings.append(Finding(Verdict.OK, "collection", detail))
         return result
 
 
@@ -147,12 +155,10 @@ def collect_city(
     """
     collection = Collection()
     own = client is None
-    client = client or httpx.Client(
-        headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True
-    )
+    client = client or httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
     try:
         try:
-            robots = _with_retry(lambda: _robots(client, host), pause, collection.findings, "robots.txt")
+            robots = _with_retry(partial(_robots, client, host), pause, collection, "robots.txt")
         except httpx.HTTPError as error:
             collection.findings.append(Finding(Verdict.ERROR, "robots", f"unreadable robots.txt: {error}"))
             return collection
@@ -174,9 +180,7 @@ def collect_city(
             try:
                 if page_number > 1:
                     time.sleep(pause)
-                response = _with_retry(
-                    partial(_download, client, url), pause, collection.findings, f"page {page_number}"
-                )
+                response = _with_retry(partial(_download, client, url), pause, collection, f"page {page_number}")
                 _store(folder, f"page_{page_number:03d}.html", response.content)
                 page = read_page(response.text, url, page_number)
             except httpx.HTTPError as error:
@@ -190,7 +194,7 @@ def collect_city(
             try:
                 time.sleep(pause)
                 csv_response = _with_retry(
-                    partial(_download, client, csv_url), pause, collection.findings, f"CSV of page {page_number}"
+                    partial(_download, client, csv_url), pause, collection, f"CSV of page {page_number}"
                 )
                 _store(folder, f"csv_{page_number:03d}.csv", csv_response.content)
                 collection.csvs.append(read_csv(csv_response.content))

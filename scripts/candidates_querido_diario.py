@@ -47,9 +47,7 @@ def instar_paths(client: httpx.Client) -> list[str]:
     total = None
     page = 1
     while total is None or len(paths) < total:
-        response = client.get(
-            "https://api.github.com/search/code", params={"q": SEARCH, "per_page": 100, "page": page}
-        )
+        response = client.get("https://api.github.com/search/code", params={"q": SEARCH, "per_page": 100, "page": page})
         response.raise_for_status()
         data = response.json()
         total = data["total_count"]
@@ -109,8 +107,7 @@ def main() -> None:
         encoding="utf-8",
     )
     print(
-        f"{len(candidates)} candidates in {destination}; "
-        f"{len(ignored)} files without one TERRITORY_ID and one base_url"
+        f"{len(candidates)} candidates in {destination}; {len(ignored)} files without one TERRITORY_ID and one base_url"
     )
     for file_path in ignored:
         print(f"  {file_path}")

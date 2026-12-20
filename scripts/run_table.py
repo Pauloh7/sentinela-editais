@@ -15,10 +15,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
-import translation  # noqa: E402
+import translation
 
-from sentinela.panel import pncp_status  # noqa: E402
-from sentinela.pncp import COMPETITIVE_PREFIXES  # noqa: E402
+from sentinela.panel import pncp_status
+from sentinela.pncp import COMPETITIVE_PREFIXES
 
 
 def _pair(pair: list[int] | None) -> str:

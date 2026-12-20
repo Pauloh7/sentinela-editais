@@ -12,8 +12,13 @@ import re
 from collections.abc import Callable
 
 import pytest
+from conftest import (
+    as_single_page,
+    read_fixture,
+    read_fixture_bytes,
+    verify_single_page,
+)
 
-from conftest import as_single_page, read_fixture, read_fixture_bytes, verify_single_page
 from sentinela.instar import StructureError
 from sentinela.models import Verdict
 
@@ -53,9 +58,11 @@ def _in_item(index: int, swap: Callable[[str], str]) -> Callable[[str], str]:
     Returns:
         Function that takes and returns the HTML of the whole page.
     """
+
     def apply(html: str) -> str:
         start, end = _blocks(html)[index]
         return html[:start] + swap(html[start:end]) + html[end:]
+
     return apply
 
 
@@ -68,9 +75,11 @@ def _without_item(index: int) -> Callable[[str], str]:
     Returns:
         Function that takes and returns the page HTML.
     """
+
     def apply(html: str) -> str:
         start, end = _blocks(html)[index]
         return html[:start] + html[end:]
+
     return apply
 
 
@@ -84,10 +93,12 @@ def _swap_items(a: int, b: int) -> Callable[[str], str]:
     Returns:
         Function that takes and returns the page HTML.
     """
+
     def apply(html: str) -> str:
         blocks = _blocks(html)
         (start_a, end_a), (start_b, end_b) = blocks[a], blocks[b]
         return html[:start_a] + html[start_b:end_b] + html[end_a:start_b] + html[start_a:end_a] + html[end_b:]
+
     return apply
 
 
@@ -139,9 +150,11 @@ def _csv_only(swap: Callable[[list[str]], list[str]]) -> Mutation:
     Returns:
         The mutation.
     """
+
     def apply(html: str, csv: bytes) -> tuple[str, bytes]:
         lines = csv.decode("utf-8-sig").split("\n")
         return html, "\n".join(swap(lines)).encode("utf-8")
+
     return apply
 
 
@@ -173,17 +186,15 @@ PAGE_MUTATIONS: dict[str, Mutation] = {
     "title class renamed": _html_only(lambda h: h.replace("ed_titulo_edital", "ed_titulo")),
     "total removed from the page": _html_only(lambda h: re.sub(r'<span class="sw_qtde_resultados">\d+</span>', "", h)),
     "reported total lowered": _html_only(lambda h: h.replace('sw_qtde_resultados">50<', 'sw_qtde_resultados">49<')),
-    "\"no results\" message with items on the page": _html_only(
+    '"no results" message with items on the page': _html_only(
         lambda h: h.replace("<span>editais encontrados</span>", "<span>Nenhum edital foi encontrado</span>")
     ),
-    "label \"Situação\" becomes \"Status\" in a middle item": _html_only(
+    'label "Situação" becomes "Status" in a middle item': _html_only(
         _in_item(25, lambda b: b.replace("Situação:</span>", "Status:</span>"))
     ),
-    "empty \"Nº Processo\" in the last item": _html_only(_in_item(-1, _label_value("Nº Processo", ""))),
-    "empty \"Situação\" in the first item": _html_only(_in_item(0, _label_value("Situação", ""))),
-    "new posting date format in the first item": _html_only(
-        _in_item(0, _label_value("Postagem", "2025-08-25T16:30"))
-    ),
+    'empty "Nº Processo" in the last item': _html_only(_in_item(-1, _label_value("Nº Processo", ""))),
+    'empty "Situação" in the first item': _html_only(_in_item(0, _label_value("Situação", ""))),
+    "new posting date format in the first item": _html_only(_in_item(0, _label_value("Postagem", "2025-08-25T16:30"))),
     "item duplicated over the next one": _html_only(_duplicate_first_into_second),
     "two items swapped": _html_only(_swap_items(10, 11)),
     "detail link points to another notice": _html_only(
@@ -199,7 +210,7 @@ PAGE_MUTATIONS: dict[str, Mutation] = {
         _in_item(25, lambda b: re.sub(r'(class="ed_descricao_edital[^"]*">)', r"\g<1>ALTERADO ", b, count=1))
     ),
     "CSV missing its last row": _csv_only(lambda ls: [line for line in ls if line.strip()][:-1]),
-    "CSV with a changed title in the middle": _csv_only(lambda ls: ls[:26] + ["X" + ls[26]] + ls[27:]),
+    "CSV with a changed title in the middle": _csv_only(lambda ls: [*ls[:26], "X" + ls[26], *ls[27:]]),
     "CSV with posting and opening dates swapped": _csv_only(lambda ls: _swap_csv_fields(ls, -8, -7)),
     "CSV cut in the middle of a record": lambda h, c: (h, c[: len(c) // 2]),
     "CSV with only the header": _csv_only(lambda ls: ls[:1]),
@@ -232,14 +243,14 @@ def _real_item() -> str:
 
 
 EMPTY_MUTATIONS: dict[str, Callable[[str], str]] = {
-    "\"no results\" message removed": lambda h: h.replace("<span>Nenhum edital foi encontrado</span>", ""),
-    "\"unavailable\" message instead": lambda h: h.replace(
+    '"no results" message removed': lambda h: h.replace("<span>Nenhum edital foi encontrado</span>", ""),
+    '"unavailable" message instead': lambda h: h.replace(
         "Nenhum edital foi encontrado", "Serviço temporariamente indisponível"
     ),
     "total 0 with one item on the page": lambda h: h.replace(
         "<!-- FIM LISTAGENS DOS EDITIAS -->", _real_item() + "<!-- FIM LISTAGENS DOS EDITIAS -->"
     ),
-    "\"no results\" phrase outside the result area": lambda h: h.replace(
+    '"no results" phrase outside the result area': lambda h: h.replace(
         "<span>Nenhum edital foi encontrado</span>", ""
     ).replace("<body", "<p>Nenhum edital foi encontrado</p><body", 1),
     "listing area missing": lambda h: h.replace("ed_area_listagem_editais", "ed_area_aviso"),

@@ -7,8 +7,8 @@ from pathlib import Path
 
 import httpx
 import pytest
-
 from conftest import read_fixture, read_fixture_bytes
+
 from sentinela.collection import Collection, collect_city
 from sentinela.models import Verdict
 from sentinela.verification import verify_city
@@ -62,6 +62,7 @@ def test_collection_of_one_real_page(tmp_path: Path) -> None:
 
 def test_robots_that_forbids_the_listing_stops_the_collection(tmp_path: Path) -> None:
     """If robots.txt forbids the listing, nothing is downloaded and the city comes out as an error."""
+
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/robots.txt":
             return httpx.Response(200, text="User-agent: *\nDisallow: /portal/\n")
@@ -76,6 +77,7 @@ def test_robots_that_forbids_the_listing_stops_the_collection(tmp_path: Path) ->
 
 def test_redirect_to_page_404_is_an_error(tmp_path: Path) -> None:
     """A portal without the module redirects to ``/?pagina=404`` with 200; that is an error, not an empty list."""
+
     def respond(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/robots.txt":
             return httpx.Response(404)
@@ -91,6 +93,7 @@ def test_redirect_to_page_404_is_an_error(tmp_path: Path) -> None:
 
 def test_server_error_is_an_error(tmp_path: Path) -> None:
     """HTTP 500 on the listing stops the collection with an error."""
+
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404 if request.url.path == "/robots.txt" else 500)
 

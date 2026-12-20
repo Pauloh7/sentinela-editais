@@ -1,9 +1,50 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "sentinela-editais"
 version = "0.1.0"
 description = "Scraper for procurement notices from Brazilian city halls on the Instar portal that only says it worked when it can prove it."
+readme = "README.md"
 license = "MIT"
 requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28,<1",
+    "parsel>=1.9,<2",
+    "PyYAML>=6,<7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "hypothesis>=6.100",
+    "mypy>=2",
+    "pre-commit>=4",
+    "pytest>=9",
+    "pytest-cov>=7",
+    "ruff>=0.17",
+    "types-PyYAML>=6",
+]
+
+[project.scripts]
+sentinela = "sentinela.cli:main"
+
+[project.urls]
+Homepage = "https://pauloh7.github.io/sentinela-editais/"
+Source = "https://github.com/Pauloh7/sentinela-editais"
+
+[tool.setuptools]
+packages = ["sentinela"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I", "UP", "C4", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/*.py" = ["E402"]  # the scripts put the repository on sys.path before importing it
 
 [tool.mypy]
 strict = true
@@ -12,3 +53,12 @@ files = ["sentinela", "scripts", "tests"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["sentinela"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
+skip_covered = true

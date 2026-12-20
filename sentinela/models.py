@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from datetime import timedelta, timezone
+from enum import StrEnum
+
+TIMEZONE = timezone(timedelta(hours=-3))
+"""Brasília time, the clock of the run identifiers and of every timestamp the runs write."""
 
 
-class Verdict(str, Enum):
+class Verdict(StrEnum):
     """Outcome of a run in a city.
 
     The severity order is ``ERROR`` > ``SUSPICIOUS`` > ``CONFIRMED_EMPTY`` > ``OK``.

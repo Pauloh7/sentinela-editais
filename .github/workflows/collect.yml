@@ -36,12 +36,12 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt && pip install --no-deps .
 
       - name: Collect
         id: collect
         run: |
-          python -m sentinela.cli collect cities.yaml data
+          sentinela collect cities.yaml data
           echo "folder=$(ls -d data/runs/*/ | sort | tail -n 1)" >> "$GITHUB_OUTPUT"
 
       - name: Raw responses and notices as an artifact
@@ -65,8 +65,8 @@ jobs:
         run: |
           mkdir -p site
           cp data/panel.html site/index.html
-          python -m sentinela.cli list cities.yaml data site
-          python -m sentinela.cli feed data site
+          sentinela list cities.yaml data site
+          sentinela feed data site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -76,3 +76,9 @@ jobs:
 
       - name: Every city proven
         run: python scripts/check_verdicts.py "${{ steps.collect.outputs.folder }}result.json"
+
+      - name: Cost of the latest runs
+        if: always() && steps.collect.outputs.folder != ''
+        run: |
+          echo "### Cost of the latest runs" >> "$GITHUB_STEP_SUMMARY"
+          sentinela metrics data --last 10 >> "$GITHUB_STEP_SUMMARY"

@@ -15,11 +15,11 @@ from sentinela.contract import contract_findings
 from sentinela.instar import ITEMS_PER_PAGE, StructureError
 from sentinela.models import (
     SEVERITY,
+    CityResult,
+    CsvRow,
     Finding,
     Notice,
-    CsvRow,
     ParsedPage,
-    CityResult,
     Verdict,
 )
 from sentinela.text import normalize
@@ -29,6 +29,10 @@ SUSPICIOUS_DROP = 0.5
 """Fraction by which the total drops, relative to the previous run, that makes the city suspicious."""
 MIN_FOR_DROP = 20
 """Minimum previous total for the drop rule to apply (below it, swings are normal)."""
+
+NO_PAGE_READ = "no page read"
+"""Detail of the ``collection`` finding the verification itself adds when there is no page; ``reverify`` rebuilds
+it from the files, so it is not one of the network findings carried over."""
 
 
 def expected_message(total: int) -> str:
@@ -63,9 +67,7 @@ def _page_rules(pages: list[ParsedPage]) -> tuple[int | None, list[Finding]]:
         return None, findings
     totals = {t for t in reported_totals if t is not None}
     if len(totals) != 1:
-        findings.append(
-            Finding(Verdict.ERROR, "total", f"total changed during the collection: {sorted(totals)}")
-        )
+        findings.append(Finding(Verdict.ERROR, "total", f"total changed during the collection: {sorted(totals)}"))
         return None, findings
     total = totals.pop()
 
@@ -75,16 +77,13 @@ def _page_rules(pages: list[ParsedPage]) -> tuple[int | None, list[Finding]]:
                 Finding(
                     Verdict.ERROR,
                     "message",
-                    f"page {page.page_number}: message {page.result_message!r} "
-                    f"does not match the total {total}",
+                    f"page {page.page_number}: message {page.result_message!r} does not match the total {total}",
                 )
             )
 
     expected_pages = max(1, math.ceil(total / ITEMS_PER_PAGE))
     if len(pages) != expected_pages:
-        findings.append(
-            Finding(Verdict.ERROR, "pagination", f"{len(pages)} pages read, {expected_pages} expected")
-        )
+        findings.append(Finding(Verdict.ERROR, "pagination", f"{len(pages)} pages read, {expected_pages} expected"))
     for page in pages:
         reported = page.reported_total_pages
         if expected_pages > 1 and reported != expected_pages:
@@ -92,8 +91,7 @@ def _page_rules(pages: list[ParsedPage]) -> tuple[int | None, list[Finding]]:
                 Finding(
                     Verdict.ERROR,
                     "pagination",
-                    f"page {page.page_number}: portal reports {reported} pages, "
-                    f"the total calls for {expected_pages}",
+                    f"page {page.page_number}: portal reports {reported} pages, the total calls for {expected_pages}",
                 )
             )
         remaining = total - ITEMS_PER_PAGE * (page.page_number - 1)
@@ -103,8 +101,7 @@ def _page_rules(pages: list[ParsedPage]) -> tuple[int | None, list[Finding]]:
                 Finding(
                     Verdict.ERROR,
                     "items per page",
-                    f"page {page.page_number}: {len(page.notices)} items read, "
-                    f"{expected} expected",
+                    f"page {page.page_number}: {len(page.notices)} items read, {expected} expected",
                 )
             )
         for problem in page.problems:
@@ -130,12 +127,11 @@ def _compare_csv(page: ParsedPage, lines: list[CsvRow]) -> list[Finding]:
             Finding(
                 Verdict.ERROR,
                 "CSV",
-                f"page {page.page_number}: CSV with {len(lines)} rows, "
-                f"page with {len(page.notices)} items",
+                f"page {page.page_number}: CSV with {len(lines)} rows, page with {len(page.notices)} items",
             )
         ]
     mismatches: list[str] = []
-    for position, (notice, line) in enumerate(zip(page.notices, lines), start=1):
+    for position, (notice, line) in enumerate(zip(page.notices, lines, strict=True), start=1):
         differences = _differences(notice, line)
         if differences:
             mismatches.append(f"item {position} (ed{notice.portal_id}): {', '.join(differences)}")
@@ -150,8 +146,7 @@ def _compare_csv(page: ParsedPage, lines: list[CsvRow]) -> list[Finding]:
         Finding(
             Verdict.ERROR,
             "CSV",
-            f"page {page.page_number}: {len(mismatches)} row(s) differ from the page, "
-            f"e.g. {mismatches[:3]}",
+            f"page {page.page_number}: {len(mismatches)} row(s) differ from the page, e.g. {mismatches[:3]}",
         )
     ]
 
@@ -234,7 +229,7 @@ def verify_city(
     structure = sorted({element for p in pages for element in p.structure})
 
     if not pages:
-        findings.append(Finding(Verdict.ERROR, "collection", "no page read"))
+        findings.append(Finding(Verdict.ERROR, "collection", NO_PAGE_READ))
         return CityResult(city, host, Verdict.ERROR, None, 0, 0, findings, structure, notices)
 
     total, page_findings = _page_rules(pages)
@@ -243,9 +238,7 @@ def verify_city(
     ids = [e.portal_id for e in notices]
     repeated = sorted(i for i, times in Counter(ids).items() if times > 1)
     if repeated:
-        findings.append(
-            Finding(Verdict.ERROR, "uniqueness", f"ids repeated across pages: {repeated[:10]}")
-        )
+        findings.append(Finding(Verdict.ERROR, "uniqueness", f"ids repeated across pages: {repeated[:10]}"))
     if total is not None and len(set(ids)) != total:
         findings.append(
             Finding(Verdict.ERROR, "total", f"{len(set(ids))} distinct notices extracted, portal reports {total}")
@@ -261,11 +254,9 @@ def verify_city(
 
     if len(csvs) != len(pages):
         findings.append(Finding(Verdict.ERROR, "CSV", f"{len(csvs)} CSVs for {len(pages)} pages"))
-    for page, page_csv in zip(pages, csvs):
+    for page, page_csv in zip(pages, csvs, strict=False):  # a count mismatch is reported above
         if isinstance(page_csv, StructureError):
-            findings.append(
-                Finding(Verdict.ERROR, "CSV", f"page {page.page_number}: {page_csv}")
-            )
+            findings.append(Finding(Verdict.ERROR, "CSV", f"page {page.page_number}: {page_csv}"))
             continue
         findings.extend(_compare_csv(page, page_csv))
 
@@ -274,18 +265,14 @@ def verify_city(
     if previous_structure is not None:
         new = sorted(set(structure) - set(previous_structure))
         if new:
-            findings.append(
-                Finding(Verdict.SUSPICIOUS, "structure", f"new elements in the listing: {new[:10]}")
-            )
+            findings.append(Finding(Verdict.SUSPICIOUS, "structure", f"new elements in the listing: {new[:10]}"))
     if (
         total is not None
         and previous_total is not None
         and previous_total >= MIN_FOR_DROP
         and total < previous_total * (1 - SUSPICIOUS_DROP)
     ):
-        findings.append(
-            Finding(Verdict.SUSPICIOUS, "history", f"total dropped from {previous_total} to {total}")
-        )
+        findings.append(Finding(Verdict.SUSPICIOUS, "history", f"total dropped from {previous_total} to {total}"))
 
     serious = [f for f in findings if f.severity != Verdict.OK]
     if serious:
@@ -294,7 +281,7 @@ def verify_city(
         verdict = Verdict.CONFIRMED_EMPTY
     elif total == 0:
         verdict = Verdict.ERROR
-        findings.append(Finding(Verdict.ERROR, "empty", "total 0 without the \"no results\" message from the portal"))
+        findings.append(Finding(Verdict.ERROR, "empty", 'total 0 without the "no results" message from the portal'))
     else:
         verdict = Verdict.OK
     return CityResult(city, host, verdict, total, len(set(ids)), len(pages), findings, structure, notices)

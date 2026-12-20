@@ -14,20 +14,20 @@ import yaml
 
 from sentinela import candidates
 from sentinela.candidates import (
-    Evaluation,
     Candidate,
-    find_cnpj,
-    evaluate,
+    Evaluation,
     cnpj_from_pncp,
     cnpjs_on_site,
+    evaluate,
+    find_cnpj,
     read_candidates,
-    yaml_line,
     report,
-    without_accents,
     run_candidates,
+    without_accents,
+    yaml_line,
 )
 from sentinela.collection import Collection
-from sentinela.models import Finding, Notice, CityResult, Verdict
+from sentinela.models import CityResult, Finding, Notice, Verdict
 from sentinela.pncp import Pacer
 
 NO_PACER = Pacer(0)
@@ -202,7 +202,10 @@ def test_yaml_line_in_cities_format() -> None:
     evaluation = Evaluation("Alto Alegre", "SP", "https://www.altoalegre.sp.gov.br", "3501103", approved=True)
     assert yaml.safe_load(yaml_line(evaluation)) == [
         {
-            "name": "Alto Alegre", "state": "SP", "host": "https://www.altoalegre.sp.gov.br", "ibge": "3501103",
+            "name": "Alto Alegre",
+            "state": "SP",
+            "host": "https://www.altoalegre.sp.gov.br",
+            "ibge": "3501103",
             "cnpj": None,
         }
     ]
@@ -245,10 +248,12 @@ def test_run_skips_cities_already_listed(tmp_path: Path, monkeypatch: pytest.Mon
 
 def test_report_separates_approved_and_rejected() -> None:
     """The report has the lines of the approved candidates and the reason for each rejection."""
-    text = report([
-        Evaluation("B", "SP", "https://www.b.sp.gov.br", "3500002", "ok", 10, True, cnpj="1"),
-        Evaluation("C", "SP", "https://www.c.sp.gov.br", "3500003", "error", None, False, "verdict error: 404"),
-    ])
+    text = report(
+        [
+            Evaluation("B", "SP", "https://www.b.sp.gov.br", "3500002", "ok", 10, True, cnpj="1"),
+            Evaluation("C", "SP", "https://www.c.sp.gov.br", "3500003", "error", None, False, "verdict error: 404"),
+        ]
+    )
     assert text.splitlines()[0] == "1 of 2 candidates approved"
     assert '  - {name: B, state: SP, host: "https://www.b.sp.gov.br", ibge: "3500002", cnpj: "1"}' in text
     assert "  C/SP https://www.c.sp.gov.br: verdict error: 404" in text
@@ -264,6 +269,8 @@ def test_script_reads_the_querido_diario_scraper() -> None:
     )
     script = _script()
     assert script.candidate(content, "sp/sp_itapui.py") == {
-        "host": "https://www.itapui.sp.gov.br", "ibge": "3522901", "origin": "sp/sp_itapui.py"
+        "host": "https://www.itapui.sp.gov.br",
+        "ibge": "3522901",
+        "origin": "sp/sp_itapui.py",
     }
     assert script.candidate(content + '    base_url = "https://outro"\n', "x.py") is None

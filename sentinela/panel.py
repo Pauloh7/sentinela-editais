@@ -188,18 +188,24 @@ def changes_section(run: dict[str, Any]) -> str:
         if changes is None:
             continue
         host = city["host"]
-        body = "".join([
-            _list("New", [_short_notice(host, e, True) for e in changes["new"]]),
-            _list("Changed", [
-                f"<li><a href='{_cell(notice_url(host, a['portal_id']))}'>{_cell(a['title'])}</a>: "
-                + "; ".join(
-                    f"{_cell(m['field_name'])}: {_cell(m['before'])} → {_cell(m['after'])}" for m in a["field_changes"]
-                )
-                + "</li>"
-                for a in changes["changed"]
-            ]),
-            _list("Removed from the portal", [_short_notice(host, e, False) for e in changes["removed"]]),
-        ])
+        body = "".join(
+            [
+                _list("New", [_short_notice(host, e, True) for e in changes["new"]]),
+                _list(
+                    "Changed",
+                    [
+                        f"<li><a href='{_cell(notice_url(host, a['portal_id']))}'>{_cell(a['title'])}</a>: "
+                        + "; ".join(
+                            f"{_cell(m['field_name'])}: {_cell(m['before'])} → {_cell(m['after'])}"
+                            for m in a["field_changes"]
+                        )
+                        + "</li>"
+                        for a in changes["changed"]
+                    ],
+                ),
+                _list("Removed from the portal", [_short_notice(host, e, False) for e in changes["removed"]]),
+            ]
+        )
         header = f"<b>{_cell(city['city'])}</b>: {_cell(changes_summary(changes))}"
         blocks.append(f"<details><summary>{header}</summary>{body}</details>" if body else f"<p>{header}</p>")
     if not blocks:
@@ -220,13 +226,12 @@ def build_panel(run: dict[str, Any], with_list: bool = False) -> str:
     """
     lines: list[str] = []
     links = (
-        " <a href='notices.html'>List of all notices</a> ·"
-        " <a href='feed.xml'>Subscribe to the changes (Atom)</a>."
-        if with_list else ""
+        " <a href='notices.html'>List of all notices</a> · <a href='feed.xml'>Subscribe to the changes (Atom)</a>."
+        if with_list
+        else ""
     )
     feed_link = (
-        "<link rel='alternate' type='application/atom+xml' title='Changes' href='feed.xml'>"
-        if with_list else ""
+        "<link rel='alternate' type='application/atom+xml' title='Changes' href='feed.xml'>" if with_list else ""
     )
     queried = run.get("pncp_window") is not None
     for city in run["cities"]:
@@ -264,7 +269,7 @@ def build_panel(run: dict[str, Any], with_list: bool = False) -> str:
         )
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>sentinela-editais: run {_cell(run['run'])}</title>{feed_link}
+<title>sentinela-editais: run {_cell(run["run"])}</title>{feed_link}
 <style>
 body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #222; }}
 table {{ border-collapse: collapse; width: 100%; }}
@@ -276,13 +281,13 @@ details {{ margin: .4rem 0; }}
 summary {{ cursor: pointer; }}
 </style></head><body>
 <h1>sentinela-editais</h1>
-<p>Run {_cell(run['run'])}. PNCP window: {_cell(run.get('pncp_window'))}.{links}</p>
+<p>Run {_cell(run["run"])}. PNCP window: {_cell(run.get("pncp_window"))}.{links}</p>
 {changes_section(run)}
 <table>
 <thead><tr><th>City</th><th>Verdict</th><th>Total on the portal</th><th>Extracted</th>
 <th>Pages</th><th>PNCP</th><th>Findings</th></tr></thead>
 <tbody>
-{''.join(lines)}
+{"".join(lines)}
 </tbody></table>
 </body></html>
 """

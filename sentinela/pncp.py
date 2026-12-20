@@ -406,14 +406,12 @@ def _match_without_year(purchase: Purchase, notices: list[Notice]) -> tuple[list
 
     if process_number is not None:
         normal = [
-            n for n in same_family
-            if keys(n)[0] == purchase.number and (keys(n)[1] or (None,))[0] == process_number
+            n for n in same_family if keys(n)[0] == purchase.number and (keys(n)[1] or (None,))[0] == process_number
         ]
         if normal:
             return normal, "process without the year"
         swapped = [
-            n for n in same_family
-            if keys(n)[1] == purchase.number and (keys(n)[0] or (None,))[0] == process_number
+            n for n in same_family if keys(n)[1] == purchase.number and (keys(n)[0] or (None,))[0] == process_number
         ]
         if swapped:
             return swapped, "numbers swapped"
