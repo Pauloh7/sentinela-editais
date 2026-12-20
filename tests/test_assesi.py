@@ -11,17 +11,18 @@ import gzip
 import json
 import re
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 
 import httpx
 import pytest
 
-from sentinela import assesi, portals, runner
+from sentinela import assesi, pncp, pncp_store, portals, runner
 from sentinela.assesi_verification import verify_assesi
 from sentinela.collection import Collection, collect_assesi, read_stored_assesi
 from sentinela.instar import StructureError
 from sentinela.listing import build_list
-from sentinela.models import CityResult, Verdict
+from sentinela.models import CityResult, Notice, Verdict
 
 FIXTURES = Path(__file__).parent / "fixtures" / "assesi"
 HOST = "https://www.tartarugalzinho.ap.gov.br"
@@ -316,3 +317,136 @@ def test_a_changed_date_is_caught(old: str, new: str, tmp_path: Path) -> None:
     """A date the export does not have, the epoch where the export has a date, or a date in another format."""
     pages, export = _replace_in(1, old, new)(*_riachao())
     assert _collect(tmp_path, pages, export).verdict == Verdict.ERROR
+
+
+def test_pncp_purchases_of_riachao_match_its_notices(tmp_path: Path) -> None:
+    """The 4 PNCP purchases of Riachão (2026-10-21 to 2026-12-19) match one notice each, by number/year and method.
+
+    Riachão writes the number without the year (``00030``, year in ``Exercício``); the Instar key would have left
+    all four missing.
+    """
+    pages, export = _riachao()
+    notices = _collect(tmp_path, pages, export).notices
+    purchases, failures = pncp.purchases_from_records("01612770000158", json.loads(_fixture("riachao_pncp.json")))
+    result = pncp.cross_check_by_number(notices, purchases, ("2026-10-21", "2026-12-19"))
+    by_id = {n.portal_id: n for n in notices}
+    paired = {
+        p.number_text: by_id[i].fields["Nº Processo"]
+        for p in purchases
+        for c, i in result.matched
+        if c == p.control_number
+    }
+    assert failures == [] and paired == {"30": "00030", "31": "00031", "14": "00014", "15": "00015"}
+    assert (result.missing, result.keyless) == ([], [])
+    assert pncp.cross_check_purchases(notices, purchases, ("", "")).missing_competitive == 2
+
+
+def _notice(portal_id: int, method: str, process: str, year: str = "2026") -> Notice:
+    """A notice with only what the PNCP cross-check reads."""
+    return Notice(
+        portal_id=portal_id,
+        title="",
+        description="",
+        fields={"Modalidade": method, "Nº Processo": process, "Exercício": year},
+        status="ABERTA",
+        updated_at=None,
+        restricted=False,
+        unknown_labels=[],
+    )
+
+
+def _purchase(number: str, process: str, method: str) -> pncp.Purchase:
+    """A PNCP purchase as ``purchases_from_records`` builds it."""
+    record = {
+        "orgaoEntidade": {"cnpj": "1"},
+        "numeroControlePNCP": f"1-1-{number}",
+        "numeroCompra": number,
+        "anoCompra": 2026,
+        "processo": process,
+        "modalidadeNome": method,
+    }
+    return pncp.purchases_from_records("1", [record])[0][0]
+
+
+@pytest.mark.parametrize(
+    ("purchase", "notices", "expected"),
+    [
+        # Canindé: the same number in three methods; only the pregão is the match.
+        (
+            _purchase("12.003/2026-PERP", "12.003/2026-PERP", "Pregão - Eletrônico"),
+            [_notice(1, "PREGÃO ELETRÔNICO", "12.003/2026-PERP"), _notice(2, "DISPENSA", "12.003/2026-DE")],
+            "matched 1",
+        ),
+        # Canindé: the site's suffix differs from the PNCP's (DL x DE); number, year and method agree.
+        (
+            _purchase("07.009/2026-DE", "07.009/2026-DE", "Dispensa"),
+            [_notice(5, "DISPENSA", "07.009/2026-DL")],
+            "matched 5",
+        ),
+        # Canindé: a dot before the year on the site.
+        (
+            _purchase("12.004/2026-CE", "12.004/2026-CE", "Concorrência - Eletrônica"),
+            [_notice(7, "CONCORRÊNCIA ELETRÔNICO", "12.004.2026-CE")],
+            "matched 7",
+        ),
+        # Tartarugalzinho: the department after the year.
+        (_purchase("3", "003/2026", "Pregão - Eletrônico"), [_notice(9, "PREGÃO", "003/2026/SEMSA/PMT")], "matched 9"),
+        # Two notices of the same method with the same number: never one of them.
+        (
+            _purchase("26", "26/2026", "Pregão - Eletrônico"),
+            [_notice(3, "PREGÃO", "00026"), _notice(4, "PREGÃO ELETRÔNICO", "00026")],
+            "keyless",
+        ),
+        # Canindé, 2026-12-20: pregão 12.004/2026 on the PNCP, only a dispensa and an inexigibilidade on the site.
+        (
+            _purchase("12.004/2026-PERP", "12.004/2026-PERP", "Pregão - Eletrônico"),
+            [_notice(1, "DISPENSA", "12.004/2026-DE"), _notice(2, "INEXIGIBILIDADE", "12.004/2026-INEX")],
+            "missing competitive",
+        ),
+        # A notice number in a form no rule reads.
+        (_purchase("642", "642.06.2026-44", "Dispensa"), [_notice(1, "DISPENSA", "642.06.2026-44")], "missing"),
+    ],
+)
+def test_cross_check_by_number(purchase: pncp.Purchase, notices: list[Notice], expected: str) -> None:
+    """One notice of the same method family with the purchase's number/year, or no match."""
+    result = pncp.cross_check_by_number(notices, [purchase], ("", ""))
+    outcome = (
+        f"matched {result.matched[0][1]}"
+        if result.matched
+        else "keyless"
+        if result.keyless
+        else "missing competitive"
+        if result.missing_competitive
+        else "missing"
+    )
+    assert outcome == expected
+
+
+def test_reverify_matches_the_pncp_with_the_portal_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The run uses the cross-check of the city's portal: Riachão's 4 purchases match after ``reverify``."""
+    pages, export = _riachao()
+
+    def fake_collect(host: str, folder: Path) -> Collection:
+        with httpx.Client(transport=httpx.MockTransport(_site(pages, export)), follow_redirects=True) as client:
+            return collect_assesi(host, folder, pause=0, client=client)
+
+    monkeypatch.setitem(portals.PORTALS, "assesi", dataclasses.replace(portals.PORTALS["assesi"], collect=fake_collect))
+    cities = tmp_path / "cities.yaml"
+    cities.write_text(
+        'cities:\n  - {name: Riachão, state: PB, host: "https://www.riachao.pb.gov.br", cnpj: null, portal: assesi}\n',
+        encoding="utf-8",
+    )
+    data = tmp_path / "data"
+    run_dir = runner.collect(cities, data, None, with_pncp=False, concurrent=1)
+    pncp_store.write_records(
+        run_dir / "riachao" / pncp_store.PNCP_FILE,
+        "01612770000158",
+        date(2026, 10, 21),
+        date(2026, 12, 19),
+        pncp.Usage(),
+        [],
+        json.loads(_fixture("riachao_pncp.json")),
+    )
+    runner.reverify(run_dir, data)
+    city = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))["cities"][0]
+    assert (len(city["pncp"]["matched"]), city["pncp"]["missing"]) == (4, [])

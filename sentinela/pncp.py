@@ -119,6 +119,9 @@ class Purchase:
     system: str = ""
     """System that sent the purchase to the PNCP (``usuarioNome``): shows where the city hall publishes the
     procurement."""
+    number_text: str = ""
+    """Purchase number as the PNCP has it (``numeroCompra``); some city halls send a code such as ``07.007/2026-DE``,
+    which has no ``number`` but still carries the number and year."""
 
 
 @dataclass
@@ -344,6 +347,7 @@ def purchases_from_records(cnpj: str, records: list[dict[str, Any]]) -> tuple[li
                 published_on=record.get("dataPublicacaoPncp", ""),
                 process_text=str(record.get("processo") or ""),
                 system=str(record.get("usuarioNome") or ""),
+                number_text=purchase_number,
             )
         )
     return purchases, failures
@@ -530,4 +534,80 @@ def cross_check_purchases(notices: list[Notice], purchases: list[Purchase], wind
         result.missing.append(purchase)
         if purchase.method.startswith(COMPETITIVE_PREFIXES):
             result.missing_competitive += 1
+    return result
+
+
+_ASSESI_CODES = (
+    re.compile(r"(\d{1,3}\.\d{3})\.(\d{4})-[A-Z]+"),
+    re.compile(r"(\d+)/(\d{4})/ ?[A-Z]+(?:/[A-Z]+)*"),
+)
+"""Codes that ``number_and_year`` refuses but whose number and year are clear, seen on 2026-12-20: a dot before the
+year (Canindé: ``12.004.2026-CE``, 41 of 411 notices) and the year followed by the department (Tartarugalzinho:
+``003/2026/SEMSA/PMT``, 32 of 128)."""
+
+
+def _assesi_key(notice: Notice) -> tuple[int, int] | None:
+    """Number and year of an Assesi notice, from its ``Nº Processo``.
+
+    The sites write it as a code with the year (Canindé: ``07.009/2026-DL``), as one of ``_ASSESI_CODES``, or as
+    digits only, with the year in ``Exercício`` (Riachão: ``00030`` and ``2026``). Any other form has no key, and a
+    purchase that belongs to such a notice shows as missing.
+
+    Args:
+        notice: Notice read from an Assesi listing.
+
+    Returns:
+        ``(number, year)``, or ``None`` when no form applies.
+    """
+    process = notice.fields.get("Nº Processo", "")
+    key = number_and_year(process)
+    if key is None:
+        for code in _ASSESI_CODES:
+            if found := code.fullmatch(process):
+                key = (int(found.group(1).replace(".", "")), int(found.group(2)))
+                break
+    if key is None and process.isdigit() and re.fullmatch(r"\d{4}", notice.fields.get("Exercício", "")):
+        key = (int(process), int(notice.fields["Exercício"]))
+    return key
+
+
+def cross_check_by_number(notices: list[Notice], purchases: list[Purchase], window: tuple[str, str]) -> CrossCheck:
+    """Look for each PNCP purchase among the notices of a portal without a separate bid number (Assesi).
+
+    The key is the number/year **and** the family of the procurement method: a purchase matches the only notice of
+    the same family whose ``Nº Processo`` has the number/year of its process or of its purchase number. Number and
+    year alone are not enough: Canindé had *pregão*, *dispensa* and *inexigibilidade* 12.003/2026 at the same time.
+    Checked on 2026-12-20 against the PNCP purchases of the last 60 days of Canindé (16) and Riachão (4): 18 had
+    exactly one notice, the other two none.
+
+    Args:
+        notices: Scraped notices of the city.
+        purchases: PNCP purchases of the agency.
+        window: Dates of the window, for the report.
+
+    Returns:
+        The cross-check; a purchase with more than one candidate is ``keyless``, never matched to one of them.
+    """
+    result = CrossCheck(window=window, purchases=len(purchases))
+    keyed = [(notice, _assesi_key(notice)) for notice in notices]
+    for purchase in purchases:
+        keys = {number_and_year(purchase.process_text), number_and_year(purchase.number_text), purchase.number}
+        keys.discard(None)
+        if not keys:
+            result.keyless.append(purchase.control_number)
+            continue
+        family = method_family(purchase.method)
+        candidates = [
+            notice
+            for notice, key in keyed
+            if key in keys and method_family(notice.fields.get("Modalidade", "")) == family
+        ]
+        if len(candidates) == 1:
+            result.matched.append((purchase.control_number, candidates[0].portal_id))
+        elif candidates:
+            result.keyless.append(purchase.control_number)
+        else:
+            result.missing.append(purchase)
+            if purchase.method.startswith(COMPETITIVE_PREFIXES):
+                result.missing_competitive += 1
     return result

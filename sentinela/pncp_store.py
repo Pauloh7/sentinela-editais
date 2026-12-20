@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
@@ -17,11 +18,16 @@ from typing import Any
 from sentinela.models import TIMEZONE, Notice
 from sentinela.panel import pncp_status
 from sentinela.pncp import (
+    CrossCheck,
+    Purchase,
     Usage,
     agency_records,
     cross_check_purchases,
     purchases_from_records,
 )
+
+Matcher = Callable[[list[Notice], list[Purchase], tuple[str, str]], CrossCheck]
+"""How a portal matches PNCP purchases to its notices (``pncp.cross_check_purchases`` for Instar)."""
 
 PNCP_FILE = "pncp.json.gz"
 """Name of the file with the PNCP records, inside the folder of the city in the run."""
@@ -148,19 +154,20 @@ def failure_streak(cross_check: dict[str, Any] | None, queried: bool, previous_c
     return previous_count + 1 if cross_check["failures"] else 0
 
 
-def cross_check(notices: list[Notice], path: Path) -> dict[str, Any]:
+def cross_check(notices: list[Notice], path: Path, match: Matcher = cross_check_purchases) -> dict[str, Any]:
     """Cross-check the notices against the stored PNCP records.
 
     Args:
         notices: Notices of the city.
         path: PNCP records written by ``write_records``.
+        match: How purchases are matched to notices on the city's portal.
 
     Returns:
         The serialized cross-check.
     """
     content = read_records(path)
     purchases, failures = purchases_from_records(content["cnpj"], content["records"])
-    result = cross_check_purchases(notices, purchases, tuple(content["window"]))
+    result = match(notices, purchases, tuple(content["window"]))
     result.failures = content["failures"] + failures
     return asdict(result)
 

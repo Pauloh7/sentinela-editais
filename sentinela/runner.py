@@ -239,7 +239,7 @@ def collect(
                 pncp_path = run_dir / slug(name) / pncp_store.PNCP_FILE
                 try:
                     pncp_futures[name].result()
-                    record["pncp"] = pncp_store.cross_check(result.notices, pncp_path)
+                    record["pncp"] = pncp_store.cross_check(result.notices, pncp_path, PORTALS[portal].match)
                     record["pncp_queries"] = pncp_store.read_queries(pncp_path)
                 except Exception as error:
                     failure = f"unexpected PNCP failure: {type(error).__name__}: {error}"
@@ -364,7 +364,7 @@ def reverify(run_dir: Path, data_dir: Path) -> None:
             )
             pncp_path = run_dir / slug(name) / pncp_store.PNCP_FILE
             if pncp_path.exists():
-                record["pncp"] = pncp_store.cross_check(result.notices, pncp_path)
+                record["pncp"] = pncp_store.cross_check(result.notices, pncp_path, portal.match)
             record.update(
                 verdict=result.verdict.value,
                 reported_total=result.reported_total,
