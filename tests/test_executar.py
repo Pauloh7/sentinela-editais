@@ -237,7 +237,7 @@ def _pncp_falso(monkeypatch: pytest.MonkeyPatch) -> tuple[Contador, list[str]]:
     return no_pncp, ordem
 
 
-TRES_COM_CNPJ = [
+TRES_COM_CNPJ: list[tuple[str, str, str | None]] = [
     ("Lenta", "https://lenta.sp.gov.br", "1"),
     ("Media", "https://media.sp.gov.br", "2"),
     ("Rapida", "https://rapida.sp.gov.br", "3"),
@@ -261,7 +261,7 @@ def test_pncp_comeca_sem_esperar_o_portal(
     em_coleta: list[bool] = []
     baixar = executar._baixar_pncp
 
-    def baixar_e_olhar(cnpj: str, inicio: object, fim: object, arquivo: Path) -> None:
+    def baixar_e_olhar(cnpj: str, inicio: date, fim: date, arquivo: Path) -> None:
         baixar(cnpj, inicio, fim, arquivo)
         em_coleta.append(portais._agora.get("10.0.0.1", 0) == 1)
 

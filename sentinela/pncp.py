@@ -143,7 +143,7 @@ class Cruzamento:
 
 def _consultar(
     cliente: httpx.Client,
-    parametros: dict[str, object],
+    parametros: dict[str, str | int],
     ritmo: Ritmo,
     medicao: Medicao | None = None,
 ) -> httpx.Response:
@@ -220,7 +220,7 @@ def registros_do_orgao(
         for modalidade in MODALIDADES:
             pagina, total_paginas = 1, 1
             while pagina <= total_paginas:
-                parametros: dict[str, object] = {
+                parametros: dict[str, str | int] = {
                     "dataInicial": inicio.strftime("%Y%m%d"),
                     "dataFinal": fim.strftime("%Y%m%d"),
                     "codigoModalidadeContratacao": modalidade,

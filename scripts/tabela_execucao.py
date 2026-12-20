@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RAIZ), str(RAIZ / "scripts")]
@@ -32,7 +33,7 @@ def _par(par: list[int] | None) -> str:
     return "—" if not par else f"{par[0]}/{par[1]}"
 
 
-def _pncp(cruzamento: dict | None, consultado: bool, em_ingles: bool) -> str:
+def _pncp(cruzamento: dict[str, Any] | None, consultado: bool, em_ingles: bool) -> str:
     """Resume o cruzamento com o PNCP de uma cidade, com o mesmo texto do painel.
 
     Args:

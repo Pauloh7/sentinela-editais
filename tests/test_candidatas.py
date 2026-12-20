@@ -157,9 +157,12 @@ def test_avaliar_so_aprova_ok(
     procurados: list[str] = []
     monkeypatch.setattr(candidatas, "coletar_cidade", lambda host, pasta: Coleta())
     monkeypatch.setattr(candidatas, "verificar_cidade", lambda *a, **k: _resultado(veredito, achados))
-    monkeypatch.setattr(
-        candidatas, "achar_cnpj", lambda c, *a: (procurados.append(c.ibge), ("51848943000100", "PNCP"))[1]
-    )
+
+    def achar(candidata: Candidata, *_: object) -> tuple[str, str]:
+        procurados.append(candidata.ibge)
+        return "51848943000100", "PNCP"
+
+    monkeypatch.setattr(candidatas, "achar_cnpj", achar)
     avaliacao = avaliar(CANDIDATA, tmp_path, date(2026, 12, 20))
     assert (avaliacao.aprovada, avaliacao.motivo) == (aprovada, motivo)
     assert avaliacao.veredito == veredito.value

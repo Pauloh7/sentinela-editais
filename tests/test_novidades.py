@@ -211,7 +211,7 @@ def test_painel_mostra_link_e_escapa_o_texto() -> None:
     novo = _edital(7)
     novo["descricao"] = "<script>alert(1)</script>"
     novidades = asdict(comparar_cidade("ok", [novo], [], "e1"))
-    execucao = {
+    execucao: dict[str, Any] = {
         "execucao": "e2",
         "janela_pncp": None,
         "cidades": [{"cidade": "Andradina", "host": "https://www.andradina.sp.gov.br", "veredito": "ok",

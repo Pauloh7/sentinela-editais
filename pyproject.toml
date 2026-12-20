@@ -5,6 +5,10 @@ description = "Scraper for procurement notices from Brazilian city halls on the 
 license = "MIT"
 requires-python = ">=3.12"
 
+[tool.mypy]
+strict = true
+files = ["sentinela", "scripts", "tests"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

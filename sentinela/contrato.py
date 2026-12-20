@@ -83,8 +83,8 @@ def violacoes_do_edital(edital: Edital) -> list[tuple[Veredito, str]]:
         else:
             violacoes.append((Veredito.ERRO, f"rótulo sem valor: {campo}"))
     for campo in _CAMPOS_DE_DATA:
-        valor = edital.campos.get(campo)
-        if valor and not _DATA.match(valor):
+        data = edital.campos.get(campo)
+        if data and not _DATA.match(data):
             violacoes.append((Veredito.ERRO, f"data em formato desconhecido em {campo}"))
     situacao = edital.situacao
     if situacao and situacao != SITUACAO_NAO_INFORMADA and situacao not in SITUACOES_CONHECIDAS:

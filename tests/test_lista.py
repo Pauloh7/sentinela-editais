@@ -6,6 +6,7 @@ import csv
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -29,7 +30,7 @@ def test_data_iso(texto: str | None, esperado: str | None) -> None:
     assert data_iso(texto) == esperado
 
 
-def _dados_da_pagina(pagina: str) -> dict[str, object]:
+def _dados_da_pagina(pagina: str) -> dict[str, Any]:
     """Extrai o JSON embutido na página.
 
     Args:
@@ -40,7 +41,8 @@ def _dados_da_pagina(pagina: str) -> dict[str, object]:
     """
     bruto = re.search(r'<script type="application/json" id="dados">(.*?)</script>', pagina, re.S)
     assert bruto is not None
-    return json.loads(bruto.group(1))
+    conteudo: dict[str, Any] = json.loads(bruto.group(1))
+    return conteudo
 
 
 def test_lista_tem_todos_os_editais_com_link_e_escapa_o_fim_de_script(tmp_path: Path) -> None:

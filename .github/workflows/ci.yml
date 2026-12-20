@@ -15,6 +15,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: flake8
+      - run: mypy
       - run: pytest
       - name: README mutation tables match the tests
         run: |

@@ -151,7 +151,7 @@ def sem_espera(monkeypatch: pytest.MonkeyPatch) -> list[float]:
         As esperas pedidas, em segundos.
     """
     esperas: list[float] = []
-    monkeypatch.setattr(pncp.time, "sleep", esperas.append)
+    monkeypatch.setattr("sentinela.pncp.time.sleep", esperas.append)
     return esperas
 
 

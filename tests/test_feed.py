@@ -91,13 +91,15 @@ def test_feed_com_novo_e_alterado(tmp_path: Path) -> None:
     raiz = _ler(gerar_feed(tmp_path, tmp_path / "site", "https://exemplo.github.io/s/"))
     assert raiz.tag == f"{A}feed"
     assert raiz.findtext(f"{A}updated") == "2026-12-20T06:17:00-03:00"
-    assert raiz.find(f"{A}link[@rel='self']").get("href") == "https://exemplo.github.io/s/novidades.xml"
+    proprio = raiz.find(f"{A}link[@rel='self']")
+    assert proprio is not None and proprio.get("href") == "https://exemplo.github.io/s/novidades.xml"
     itens = raiz.findall(f"{A}entry")
     assert [i.findtext(f"{A}title") for i in itens] == [
         "Belford Roxo: Pregão Eletrônico 93/2026: Pregão Eletrônico 93.2026",
         "Andradina (alterado): Pregão Eletrônico 80.2026",
     ]
-    assert itens[0].find(f"{A}link").get("href") == "https://www.belfordroxo.sp.gov.br/portal/editais/0/1/1700/"
+    link = itens[0].find(f"{A}link")
+    assert link is not None and link.get("href") == "https://www.belfordroxo.sp.gov.br/portal/editais/0/1/1700/"
     assert itens[0].findtext(f"{A}summary") == "situação: Aberto; Aquisição de <cestas> & kits"
     assert itens[1].findtext(f"{A}summary") == "situacao: Aberto → Encerrado"
     assert itens[0].findtext(f"{A}id") == (

@@ -57,10 +57,11 @@ def _regras_de_paginas(paginas: list[PaginaLida]) -> tuple[int | None, list[Acha
         O total informado (``None`` se ilegível ou instável) e as constatações.
     """
     achados: list[Achado] = []
-    totais = {p.total_informado for p in paginas}
-    if None in totais:
+    lidos = {p.total_informado for p in paginas}
+    if None in lidos:
         achados.append(Achado(Veredito.ERRO, "total", "total de resultados ilegível em alguma página"))
         return None, achados
+    totais = {t for t in lidos if t is not None}
     if len(totais) != 1:
         achados.append(
             Achado(Veredito.ERRO, "total", f"total mudou durante a coleta: {sorted(totais)}")
