@@ -1,7 +1,8 @@
 """Teste de prefeituras candidatas a entrar em ``cidades.yaml``.
 
 Cada candidata passa pela coleta completa, com as mesmas regras da coleta diária, e só é aprovada com veredito
-``ok``: ``vazio_confirmado`` (módulo sem nenhum edital) e qualquer outro veredito ficam de fora, com o motivo. O CNPJ
+``ok`` e algum edital postado nos últimos ``DIAS_SEM_EDITAL`` dias: ``vazio_confirmado`` (módulo sem nenhum edital),
+qualquer outro veredito e módulo parado ficam de fora, com o motivo. O CNPJ
 vem do PNCP: o órgão "MUNICIPIO DE <NOME>" entre os que publicaram com o código IBGE da cidade, ou, se nenhum
 publicou na janela, o CNPJ do rodapé do site, aceito só se o cadastro de órgãos do PNCP tiver a mesma razão social.
 """
@@ -12,7 +13,7 @@ import json
 import re
 import unicodedata
 from dataclasses import asdict, dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,7 +21,8 @@ import httpx
 import yaml
 
 from sentinela.coleta import AGENTE, coletar_cidade
-from sentinela.modelos import Veredito
+from sentinela.lista import data_iso
+from sentinela.modelos import Edital, Veredito
 from sentinela.pncp import RITMO, Ritmo, orgaos_do_municipio
 from sentinela.verificacao import verificar_cidade
 
@@ -28,6 +30,9 @@ URL_IBGE = "https://servicodados.ibge.gov.br/api/v1/localidades/municipios/{ibge
 URL_ORGAO_PNCP = "https://www.pncp.gov.br/api/pncp/v1/orgaos/{cnpj}"
 DIAS_PNCP = 180
 """Janela da busca de órgãos do município no PNCP."""
+DIAS_SEM_EDITAL = 365
+"""Sem edital postado nesse prazo, o módulo está parado: em 20/12/2026 o último edital de Campo Belo era de
+31/05/2019, com 121 compras dela no PNCP nos 60 dias anteriores."""
 _CNPJ = re.compile(r"\b(\d{2})\.(\d{3})\.(\d{3})/(\d{4})-(\d{2})\b")
 
 
@@ -56,6 +61,7 @@ class Avaliacao:
     cnpj: str | None = None
     origem_cnpj: str = ""
     achados: list[str] = field(default_factory=list)
+    ultima_postagem: str | None = None
 
 
 def sem_acento(texto: str) -> str:
@@ -190,6 +196,20 @@ def achar_cnpj(
     return None, f"nenhum órgão MUNICIPIO DE no PNCP em {DIAS_PNCP} dias nem CNPJ do site no cadastro do PNCP"
 
 
+def ultima_postagem(editais: list[Edital]) -> date | None:
+    """Data de postagem mais recente entre os editais, pelo campo ``Postagem`` do portal.
+
+    Args:
+        editais: Editais lidos.
+
+    Returns:
+        A data, ou ``None`` se nenhum edital tem data de postagem legível.
+    """
+    datas = [data_iso(e.campos.get("Postagem")) for e in editais]
+    legiveis = [datetime.strptime(d[:10], "%Y-%m-%d").date() for d in datas if d]
+    return max(legiveis, default=None)
+
+
 def avaliar(candidata: Candidata, pasta: Path, hoje: date, ritmo: Ritmo = RITMO) -> Avaliacao:
     """Coleta e verifica o portal de uma candidata e procura o CNPJ.
 
@@ -216,6 +236,14 @@ def avaliar(candidata: Candidata, pasta: Path, hoje: date, ritmo: Ritmo = RITMO)
     if resultado.veredito is not Veredito.OK:
         primeiro = next((a for a in resultado.achados if a.gravidade is not Veredito.OK), None)
         avaliacao.motivo = f"veredito {resultado.veredito.value}" + (f": {primeiro.detalhe}" if primeiro else "")
+        return avaliacao
+    postagem = ultima_postagem(resultado.editais)
+    avaliacao.ultima_postagem = postagem.isoformat() if postagem else None
+    if postagem is None:
+        avaliacao.motivo = "nenhum edital com data de postagem legível"
+        return avaliacao
+    if (hoje - postagem).days > DIAS_SEM_EDITAL:
+        avaliacao.motivo = f"módulo parado: último edital postado em {postagem:%d/%m/%Y}"
         return avaliacao
     avaliacao.aprovada = True
     with httpx.Client(headers={"User-Agent": AGENTE}, timeout=60, follow_redirects=True) as cliente:
@@ -314,7 +342,7 @@ def _resumo(avaliacao: Avaliacao) -> str:
     if not avaliacao.aprovada:
         return f"recusada: {avaliacao.motivo}"
     cnpj = avaliacao.cnpj or f"sem CNPJ ({avaliacao.origem_cnpj})"
-    return f"aprovada: {avaliacao.total} editais; CNPJ {cnpj}"
+    return f"aprovada: {avaliacao.total} editais, o mais recente postado em {avaliacao.ultima_postagem}; CNPJ {cnpj}"
 
 
 def relatorio(avaliacoes: list[Avaliacao]) -> str:

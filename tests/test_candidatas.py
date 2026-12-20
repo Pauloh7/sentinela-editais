@@ -27,7 +27,7 @@ from sentinela.candidatas import (
     rodar_candidatas,
 )
 from sentinela.coleta import Coleta
-from sentinela.modelos import Achado, ResultadoCidade, Veredito
+from sentinela.modelos import Achado, Edital, ResultadoCidade, Veredito
 from sentinela.pncp import Ritmo
 
 SEM_RITMO = Ritmo(0)
@@ -106,17 +106,24 @@ def test_achar_cnpj_sem_confirmacao_fica_sem(monkeypatch: pytest.MonkeyPatch) ->
     assert "nem CNPJ do site" in origem
 
 
-def _resultado(veredito: Veredito, achados: list[Achado]) -> ResultadoCidade:
+def _resultado(
+    veredito: Veredito, achados: list[Achado], postagens: tuple[str, ...] = ("07/12/2026 às 09h00",)
+) -> ResultadoCidade:
     """Resultado de verificação com o veredito dado.
 
     Args:
         veredito: Veredito da cidade.
         achados: Constatações.
+        postagens: Campo ``Postagem`` de cada edital, como o portal mostra.
 
     Returns:
         O resultado.
     """
-    return ResultadoCidade("Macaubal", CANDIDATA.host, veredito, 924, 924, 19, achados, [])
+    editais = [
+        Edital(i, f"Edital {i}", "", {"Postagem": p} if p else {}, "Aberto", None, False)
+        for i, p in enumerate(postagens, start=1)
+    ]
+    return ResultadoCidade("Macaubal", CANDIDATA.host, veredito, 924, 924, 19, achados, [], editais)
 
 
 @pytest.mark.parametrize(
@@ -158,6 +165,33 @@ def test_avaliar_so_aprova_ok(
     assert avaliacao.veredito == veredito.value
     assert procurados == (["3528106"] if aprovada else [])
     assert avaliacao.cnpj == ("51848943000100" if aprovada else None)
+
+
+@pytest.mark.parametrize(
+    ("postagens", "motivo"),
+    [
+        (("31/05/2019 às 13h00", "29/05/2019"), "módulo parado: último edital postado em 31/05/2019"),
+        (("", "sem data"), "nenhum edital com data de postagem legível"),
+    ],
+)
+def test_modulo_parado_nao_aprova(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, postagens: tuple[str, ...], motivo: str
+) -> None:
+    """Veredito ok sem edital postado no último ano: em 20/12/2026 Campo Belo estava assim, desde 31/05/2019."""
+    monkeypatch.setattr(candidatas, "coletar_cidade", lambda host, pasta: Coleta())
+    monkeypatch.setattr(candidatas, "verificar_cidade", lambda *a, **k: _resultado(Veredito.OK, [], postagens))
+    monkeypatch.setattr(candidatas, "achar_cnpj", lambda *a: pytest.fail("CNPJ procurado para módulo parado"))
+    avaliacao = avaliar(CANDIDATA, tmp_path, date(2026, 12, 20))
+    assert (avaliacao.aprovada, avaliacao.motivo) == (False, motivo)
+
+
+def test_postagem_no_limite_do_prazo_ainda_aprova(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Edital postado há exatamente 365 dias ainda conta como módulo em uso; um dia a mais, não."""
+    monkeypatch.setattr(candidatas, "coletar_cidade", lambda host, pasta: Coleta())
+    monkeypatch.setattr(candidatas, "achar_cnpj", lambda *a: ("1", "PNCP"))
+    monkeypatch.setattr(candidatas, "verificar_cidade", lambda *a, **k: _resultado(Veredito.OK, [], ("20/12/2025",)))
+    assert avaliar(CANDIDATA, tmp_path, date(2026, 12, 20)).aprovada
+    assert not avaliar(CANDIDATA, tmp_path, date(2026, 12, 21)).aprovada
 
 
 def test_linha_yaml_no_formato_de_cidades() -> None:
