@@ -11,13 +11,13 @@ import logging
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from sentinela import pncp_store
+from sentinela import pncp_cache, pncp_store
 from sentinela.changes import (
     compare_city,
     read_baseline,
@@ -28,6 +28,7 @@ from sentinela.changes import (
 from sentinela.collection import Collection, collect_city, read_stored
 from sentinela.models import TIMEZONE, Finding, Verdict
 from sentinela.panel import build_panel
+from sentinela.pncp import CrossCheck
 from sentinela.servers import group_by_server
 from sentinela.text import slug
 from sentinela.verification import NO_PAGE_READ, verify_city
@@ -106,6 +107,40 @@ def _collect_server(cities: list[dict[str, Any]], run_dir: Path) -> dict[str, _T
     return collections
 
 
+def _refresh_pncp(
+    cities: list[dict[str, Any]],
+    data_dir: Path,
+    run_dir: Path,
+    start: date,
+    end: date,
+    futures: dict[str, Future[None]],
+) -> None:
+    """Bring the kept PNCP records up to date and release each city's cross-check as soon as its records are written.
+
+    Args:
+        cities: Cities with a CNPJ.
+        data_dir: The ``data`` folder.
+        run_dir: Folder of the run.
+        start: First day of the PNCP window.
+        end: Last day of the window.
+        futures: City name → future the run waits on; every one is resolved, also when the refresh raises.
+    """
+    try:
+        pncp_cache.refresh(
+            cities,
+            data_dir,
+            start,
+            end,
+            snapshot=lambda city: run_dir / slug(city["name"]) / pncp_store.PNCP_FILE,
+            ready=lambda name: futures[name].set_result(None),
+        )
+    except Exception as error:
+        log.exception("unexpected PNCP failure")
+        for future in futures.values():
+            if not future.done():
+                future.set_exception(error)
+
+
 def _write_outputs(run_dir: Path, data_dir: Path, data: dict[str, Any]) -> None:
     """Write ``result.json`` and the panel of the run, and the panel of the ``data`` folder.
 
@@ -153,8 +188,7 @@ def collect(
     run = now.strftime("%Y%m%dT%H%M%S")
     run_dir = data_dir / "runs" / run
     previous = previous_run(data_dir, run)
-    end = now.date()
-    start = end - timedelta(days=PNCP_WINDOW_DAYS)
+    start, end = pncp_cache.window(now.date(), PNCP_WINDOW_DAYS)
 
     baseline, baseline_origin = read_baseline(data_dir)
     notices_by_city: dict[str, list[dict[str, Any]]] = {}
@@ -165,14 +199,10 @@ def collect(
         ThreadPoolExecutor(max_workers=1) as pncp_executor,
         (run_dir / "notices.jsonl").open("w", encoding="utf-8") as notices_output,
     ):
-        pncp_futures: dict[str, Future[None]] = {}
-        if with_pncp:
-            for city in cities:
-                if city.get("cnpj"):
-                    pncp_path = run_dir / slug(city["name"]) / pncp_store.PNCP_FILE
-                    pncp_futures[city["name"]] = pncp_executor.submit(
-                        pncp_store.download_agency, str(city["cnpj"]), start, end, pncp_path
-                    )
+        with_cnpj = [city for city in cities if city.get("cnpj")] if with_pncp else []
+        pncp_futures: dict[str, Future[None]] = {city["name"]: Future() for city in with_cnpj}
+        if with_cnpj:
+            pncp_executor.submit(_refresh_pncp, with_cnpj, data_dir, run_dir, start, end, pncp_futures)
         futures_by_city: dict[str, Future[dict[str, _TimedCollection]]] = {}
         for group in group_by_server(cities):
             future = executor.submit(_collect_server, group, run_dir)
@@ -209,10 +239,14 @@ def collect(
                 "pncp": None,
             }
             if name in pncp_futures:
-                pncp_futures[name].result()
                 pncp_path = run_dir / slug(name) / pncp_store.PNCP_FILE
-                record["pncp"] = pncp_store.cross_check(result.notices, pncp_path)
-                record["pncp_queries"] = pncp_store.read_queries(pncp_path)
+                try:
+                    pncp_futures[name].result()
+                    record["pncp"] = pncp_store.cross_check(result.notices, pncp_path)
+                    record["pncp_queries"] = pncp_store.read_queries(pncp_path)
+                except Exception as error:
+                    failure = f"unexpected PNCP failure: {type(error).__name__}: {error}"
+                    record["pncp"] = asdict(CrossCheck((start.isoformat(), end.isoformat()), failures=[failure]))
             record["pncp_failure_streak"] = pncp_store.failure_streak(
                 record["pncp"], name in pncp_futures, int(prior.get("pncp_failure_streak") or 0)
             )
@@ -284,7 +318,7 @@ def run_metrics(results: list[dict[str, Any]], started_at: datetime, seconds: fl
     Returns:
         The ``metrics`` block of ``result.json``.
     """
-    queries = [r["pncp_queries"] for r in results if r.get("pncp_queries")]
+    queries = pncp_store.distinct_queries([r.get("pncp_queries") or {} for r in results])
     retries: dict[str, int] = {}
     for query in queries:
         for reason, quantity in query["retries"].items():

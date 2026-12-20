@@ -14,7 +14,7 @@ import httpx
 import pytest
 from test_collection import _inocencia_portal
 
-from sentinela import cli, pncp_store, runner, servers
+from sentinela import cli, pncp, pncp_cache, pncp_store, runner, servers
 from sentinela import collection as collection_module
 
 DELAY = {"lenta": 0.4, "vizinha": 0.4, "media": 0.2, "rapida": 0.0}
@@ -228,7 +228,7 @@ def test_exception_in_one_city_does_not_bring_down_the_others(tmp_path: Path, po
 
 
 def _fake_pncp(monkeypatch: pytest.MonkeyPatch) -> tuple[Counter, list[str]]:
-    """Replace the PNCP download with one that counts the agencies queried at the same time.
+    """Replace the PNCP queries with ones that count the queries made at the same time.
 
     Args:
         monkeypatch: pytest fixture.
@@ -239,15 +239,16 @@ def _fake_pncp(monkeypatch: pytest.MonkeyPatch) -> tuple[Counter, list[str]]:
     in_pncp = Counter()
     order: list[str] = []
 
-    def fake_download(cnpj: str, start: object, end: object, path: Path) -> None:
+    def fake_query(scope: dict[str, str], *args: object, **kwargs: object) -> tuple[list[Any], list[str]]:
         in_pncp.enter("pncp")
         try:
-            order.append(cnpj)
+            order.append(scope.get("cnpj") or scope["uf"])
             time.sleep(0.2)
         finally:
             in_pncp.leave("pncp")
+        return [], []
 
-    monkeypatch.setattr(pncp_store, "download_agency", fake_download)
+    monkeypatch.setattr(pncp, "query_records", fake_query)
     monkeypatch.setattr(pncp_store, "cross_check", lambda notices, path: {"failures": ["simulated"]})
     monkeypatch.setattr(pncp_store, "read_queries", lambda path: None)
     return in_pncp, order
@@ -275,13 +276,14 @@ def test_pncp_starts_without_waiting_for_the_portal(
     """The PNCP of the slow city finishes while its portal is still being collected."""
     _, order = _fake_pncp(monkeypatch)
     collecting: list[bool] = []
-    download = pncp_store.download_agency
+    query = pncp.query_records
 
-    def download_and_look(cnpj: str, start: date, end: date, path: Path) -> None:
-        download(cnpj, start, end, path)
+    def query_and_look(scope: dict[str, str], *args: object, **kwargs: object) -> tuple[list[Any], list[str]]:
+        answer = query(scope, *args, **kwargs)  # type: ignore[arg-type]
         collecting.append(portals._now.get("10.0.0.1", 0) == 1)
+        return answer
 
-    monkeypatch.setattr(pncp_store, "download_agency", download_and_look)
+    monkeypatch.setattr(pncp, "query_records", query_and_look)
     cities = _write_cities(tmp_path, [("Lenta", "https://lenta.sp.gov.br", "1")])
     runner.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=1)
     assert order == ["1"]
@@ -395,3 +397,20 @@ def test_metrics_table_leaves_unmeasured_cells_empty(tmp_path: Path, capsys: pyt
     table = capsys.readouterr().out.splitlines()
     assert table[2] == "| 20261219T001341 | 2 |  |  |  |  | 1 error, 1 ok |"
     assert table[3] == "| 20261221T061700 | 1 | 25.0 | 400 | 20 | 2 | 1 ok |"
+
+
+def test_defect_in_the_pncp_refresh_becomes_a_failure_of_each_city(
+    tmp_path: Path, portals: Counter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A programming error in the PNCP thread fails the cross-check of the cities, not the run."""
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated defect")
+
+    monkeypatch.setattr(pncp_cache, "refresh", broken)
+    cities = _write_cities(tmp_path, [("Lenta", "https://lenta.sp.gov.br", "1")])
+    result, _ = _read(runner.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=1))
+    city = result["cities"][0]
+    assert city["verdict"] == "ok"
+    assert city["pncp"]["failures"] == ["unexpected PNCP failure: RuntimeError: simulated defect"]
+    assert city["pncp_failure_streak"] == 1

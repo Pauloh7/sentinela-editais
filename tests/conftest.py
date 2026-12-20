@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import httpx
 import pytest
 
 from sentinela.instar import StructureError, read_csv, read_page
@@ -12,6 +13,20 @@ from sentinela.models import CityResult, CsvRow
 from sentinela.verification import verify_city
 
 FIXTURES = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any real HTTP request in a test fail at once: the tests use fake transports, never a portal or the PNCP.
+
+    Args:
+        monkeypatch: pytest fixture.
+    """
+
+    def refuse(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"test tried the network: {request.method} {request.url}")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
 
 
 def read_fixture(name: str) -> str:

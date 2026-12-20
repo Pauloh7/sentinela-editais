@@ -101,6 +101,7 @@ def test_agency_purchases_handles_204_429_and_another_agency() -> None:
         if method == 6:
             data = {
                 "totalPaginas": 1,
+                "totalRegistros": 2,
                 "data": [
                     {
                         "numeroControlePNCP": "a",

@@ -30,7 +30,15 @@ log = logging.getLogger(__name__)
 
 
 def write_records(
-    path: Path, cnpj: str, start: date, end: date, usage: Usage, failures: list[str], records: list[dict[str, Any]]
+    path: Path,
+    cnpj: str,
+    start: date,
+    end: date,
+    usage: Usage,
+    failures: list[str],
+    records: list[dict[str, Any]],
+    scope: str | None = None,
+    shared_by: int = 1,
 ) -> None:
     """Write the PNCP records of one agency, compressed, with the window and what the queries cost.
 
@@ -42,12 +50,14 @@ def write_records(
         usage: Requests, retries and seconds spent on the queries.
         failures: Queries that failed; a city with failures is shown as a PNCP failure, never as zero purchases.
         records: Records as the API returned them.
+        scope: What was queried (``CNPJ ...``, ``state SP`` or ``kept records``); by default the CNPJ.
+        shared_by: How many cities the same queries served, so the cost of a run counts them once.
     """
     content = {
         "cnpj": cnpj,
         "window": [start.isoformat(), end.isoformat()],
         "downloaded_at": datetime.now(TIMEZONE).isoformat(timespec="seconds"),
-        "queries": asdict(usage),
+        "queries": {**asdict(usage), "scope": scope or f"CNPJ {cnpj}", "shared_by": shared_by},
         "failures": failures,
         "records": records,
     }
@@ -113,8 +123,13 @@ def cost_text(queries: dict[str, Any] | None) -> str:
     """
     if queries is None:
         return "not measured"
+    if queries.get("scope") == "kept records":
+        return "no request: the kept records already reach the end of the window"
     retries = ", ".join(f"{reason}: {quantity}" for reason, quantity in sorted(queries["retries"].items()))
-    return f"{queries['requests']} requests in {queries['seconds']:.0f} s, retries: {retries or 'none'}"
+    text = f"{queries['requests']} requests in {queries['seconds']:.0f} s, retries: {retries or 'none'}"
+    if queries.get("shared_by", 1) > 1:
+        text += f" ({queries['scope']}, shared by {queries['shared_by']} cities)"
+    return text
 
 
 def failure_streak(cross_check: dict[str, Any] | None, queried: bool, previous_count: int) -> int:
@@ -164,3 +179,19 @@ def report_lines(cross_check: dict[str, Any] | None, queried: bool) -> list[str]
     if queried and cross_check is not None and cross_check["failures"]:
         lines.append(f"      first failure: {cross_check['failures'][0][:160]}")
     return lines
+
+
+def distinct_queries(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The cost blocks of a run with each set of queries once, even when it served several cities.
+
+    Args:
+        blocks: The ``pncp_queries`` of the cities (``None`` entries are skipped).
+
+    Returns:
+        One block per scope; blocks from before the scope was recorded are each their own scope.
+    """
+    seen: dict[str, dict[str, Any]] = {}
+    for index, block in enumerate(blocks):
+        if block:
+            seen.setdefault(str(block.get("scope", index)), block)
+    return list(seen.values())

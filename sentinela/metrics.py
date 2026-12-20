@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from sentinela.pncp_store import distinct_queries
+
 COLUMNS = ("run", "cities", "minutes", "portal requests", "PNCP requests", "PNCP retries", "verdicts")
 """Columns of the table, in order."""
 
@@ -27,7 +29,7 @@ def run_history(data_dir: Path) -> list[dict[str, Any]]:
         data = json.loads(path.read_text(encoding="utf-8"))
         metrics = data.get("metrics") or {}
         cities = data["cities"]
-        queries = [c["pncp_queries"] for c in cities if c.get("pncp_queries")]
+        queries = distinct_queries([c.get("pncp_queries") or {} for c in cities])
         verdicts: dict[str, int] = {}
         for city in cities:
             verdicts[city["verdict"]] = verdicts.get(city["verdict"], 0) + 1
