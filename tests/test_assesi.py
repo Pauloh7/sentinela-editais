@@ -23,6 +23,7 @@ from sentinela.collection import Collection, collect_assesi, read_stored_assesi
 from sentinela.instar import StructureError
 from sentinela.listing import build_list
 from sentinela.models import CityResult, Notice, Verdict
+from sentinela.panel import pncp_status
 
 FIXTURES = Path(__file__).parent / "fixtures" / "assesi"
 HOST = "https://www.tartarugalzinho.ap.gov.br"
@@ -450,3 +451,4 @@ def test_reverify_matches_the_pncp_with_the_portal_key(tmp_path: Path, monkeypat
     runner.reverify(run_dir, data)
     city = json.loads((run_dir / "result.json").read_text(encoding="utf-8"))["cities"][0]
     assert (len(city["pncp"]["matched"]), city["pncp"]["missing"]) == (4, [])
+    assert pncp_status(city["pncp"], queried=True) == "purchases: 4; matched by number and method: 4"

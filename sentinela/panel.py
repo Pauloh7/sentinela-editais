@@ -75,7 +75,7 @@ def cross_check_summary(cross_check: dict[str, Any]) -> list[str]:
     missing = len(cross_check["missing"])
     competitive = cross_check["missing_competitive"]
     groups = [
-        (len(cross_check["matched"]), "matched by number and process"),
+        (len(cross_check["matched"]), f"matched by {cross_check.get('key') or 'number and process'}"),
         *_loose(cross_check.get("loosely_matched", [])),
         (len(cross_check["process_only"]), "same process, another number on the portal"),
         (len(cross_check["keyless"]), "no key to match"),

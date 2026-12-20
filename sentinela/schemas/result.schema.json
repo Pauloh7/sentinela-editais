@@ -353,6 +353,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "key": {
+          "type": "string",
+          "description": "What 'matched' used; absent in runs from before the second portal (number and process)."
         }
       },
       "additionalProperties": false

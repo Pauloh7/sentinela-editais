@@ -143,6 +143,8 @@ class CrossCheck:
     missing: list[Purchase] = field(default_factory=list)
     missing_competitive: int = 0
     failures: list[str] = field(default_factory=list)
+    key: str = "number and process"
+    """What ``matched`` used: Instar's bid number and process, or Assesi's number/year and method family."""
 
 
 def _query(
@@ -588,7 +590,7 @@ def cross_check_by_number(notices: list[Notice], purchases: list[Purchase], wind
     Returns:
         The cross-check; a purchase with more than one candidate is ``keyless``, never matched to one of them.
     """
-    result = CrossCheck(window=window, purchases=len(purchases))
+    result = CrossCheck(window=window, purchases=len(purchases), key="number and method")
     keyed = [(notice, _assesi_key(notice)) for notice in notices]
     for purchase in purchases:
         keys = {number_and_year(purchase.process_text), number_and_year(purchase.number_text), purchase.number}
