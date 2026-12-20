@@ -8,6 +8,7 @@ Uso::
     python -m sentinela.executar reverificar data/execucoes/20261219T001341 data
     python -m sentinela.executar pncp data/execucoes/20261219T001341 cidades.yaml
     python -m sentinela.executar lista cidades.yaml data site
+    python -m sentinela.executar feed data site
     python -m sentinela.executar orgaos 3502101
 """
 
@@ -29,6 +30,7 @@ from urllib.parse import urlparse
 import yaml
 
 from sentinela.coleta import Coleta, coletar_cidade, ler_guardados
+from sentinela.feed import gerar_feed
 from sentinela.lista import gerar_lista
 from sentinela.modelos import Achado, Edital, Veredito
 from sentinela.novidades import comparar_cidade, gravar_base, ler_base, resumo, serializar
@@ -522,6 +524,9 @@ def main() -> None:
     p_lista.add_argument("cidades", type=Path)
     p_lista.add_argument("dados", type=Path)
     p_lista.add_argument("destino", type=Path)
+    p_feed = sub.add_parser("feed", help="gera o feed Atom com as novidades das últimas execuções")
+    p_feed.add_argument("dados", type=Path)
+    p_feed.add_argument("destino", type=Path)
     p_orgaos = sub.add_parser("orgaos", help="lista os órgãos de um município no PNCP")
     p_orgaos.add_argument("ibge")
     p_orgaos.add_argument("--dias", type=int, default=120)
@@ -536,6 +541,8 @@ def main() -> None:
         baixar_pncp_da_execucao(args.execucao, args.cidades)
     elif args.comando == "lista":
         print(f"lista em {gerar_lista(args.cidades, args.dados, args.destino)}")
+    elif args.comando == "feed":
+        print(f"feed em {gerar_feed(args.dados, args.destino)}")
     else:
         hoje = date.today()
         for cnpj, razao in sorted(orgaos_do_municipio(args.ibge, hoje - timedelta(days=args.dias), hoje).items()):

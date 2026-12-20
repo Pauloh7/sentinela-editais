@@ -7,7 +7,7 @@ A scraper for public procurement notices from Brazilian city halls that only say
 
 *Leia em português: [README.pt-BR.md](README.pt-BR.md).*
 
-**Live, updated every day:** [panel](https://pauloh7.github.io/sentinela-editais/) (what changed since the last collection and the health of each city) · [every notice](https://pauloh7.github.io/sentinela-editais/editais.html), with filters · [CSV](https://pauloh7.github.io/sentinela-editais/editais.csv).
+**Live, updated every day:** [panel](https://pauloh7.github.io/sentinela-editais/) (what changed since the last collection and the health of each city) · [every notice](https://pauloh7.github.io/sentinela-editais/editais.html), with filters · [CSV](https://pauloh7.github.io/sentinela-editais/editais.csv) · [feed of what changed](https://pauloh7.github.io/sentinela-editais/novidades.xml) (Atom).
 
 <p>
 <img src="docs/painel.png" width="49%" alt="Panel: what changed in each city since the last approved collection, then each city's verdict, totals and PNCP cross-check">
@@ -28,6 +28,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m sentinela.executar coletar cidades.yaml data --cidade Andradina --sem-pncp
 .venv/Scripts/python -m sentinela.executar reverificar data/execucoes/<timestamp> data   # current rules, no network
 .venv/Scripts/python -m sentinela.executar lista cidades.yaml data site    # every notice (site/editais.html and .csv)
+.venv/Scripts/python -m sentinela.executar feed data site                  # feed of what changed (site/novidades.xml)
 .venv/Scripts/python -m sentinela.executar orgaos 3502101                  # a municipality's CNPJs on the PNCP
 .venv/Scripts/python -m pytest
 ```
@@ -40,7 +41,7 @@ Each run writes to `data/execucoes/<timestamp>/`:
 
 The panel of the latest run is also copied to `data/painel.html`.
 
-**What changed.** Each city is compared, by the notice's id on the portal, with its last approved collection: the panel opens with the new notices (linked to the notice's page), the changed ones (field, before and after) and the ones removed from the portal, and counts apart those whose only change is the portal's update date. That baseline lives in `data/editais.jsonl` and `data/editais_base.json` (city → run it came from). Only a collection with verdict `ok` or `vazio_confirmado` is compared and becomes the city's new baseline: an `erro` or `suspeito` collection may have read only part of the listing, and every notice it missed would show up as removed. In that case the city shows as "não comparado" (not compared), with the reason, and keeps its previous baseline.
+**What changed.** Each city is compared, by the notice's id on the portal, with its last approved collection: the panel opens with the new notices (linked to the notice's page), the changed ones (field, before and after) and the ones removed from the portal, and counts apart those whose only change is the portal's update date. That baseline lives in `data/editais.jsonl` and `data/editais_base.json` (city → run it came from). Only a collection with verdict `ok` or `vazio_confirmado` is compared and becomes the city's new baseline: an `erro` or `suspeito` collection may have read only part of the listing, and every notice it missed would show up as removed. In that case the city shows as "não comparado" (not compared), with the reason, and keeps its previous baseline. [`novidades.xml`](https://pauloh7.github.io/sentinela-editais/novidades.xml) is an Atom feed with the new and changed notices of the last 30 runs, linked to the notice on the portal, to follow in a feed reader; a city that was not compared adds no entry.
 
 ## Scheduled collection
 

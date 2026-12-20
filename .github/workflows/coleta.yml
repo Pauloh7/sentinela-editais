@@ -63,6 +63,7 @@ jobs:
           mkdir -p site
           cp data/painel.html site/index.html
           python -m sentinela.executar lista cidades.yaml data site
+          python -m sentinela.executar feed data site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

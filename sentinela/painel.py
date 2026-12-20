@@ -213,7 +213,15 @@ def gerar_painel(execucao: dict[str, Any], com_lista: bool = False) -> str:
         O documento HTML completo.
     """
     linhas: list[str] = []
-    lista = " <a href='editais.html'>Lista de todos os editais</a>." if com_lista else ""
+    lista = (
+        " <a href='editais.html'>Lista de todos os editais</a> ·"
+        " <a href='novidades.xml'>Assinar as novidades (Atom)</a>."
+        if com_lista else ""
+    )
+    assinatura = (
+        "<link rel='alternate' type='application/atom+xml' title='Novidades' href='novidades.xml'>"
+        if com_lista else ""
+    )
     consultado = execucao.get("janela_pncp") is not None
     for cidade in execucao["cidades"]:
         cor = CORES.get(cidade["veredito"], "#555")
@@ -250,7 +258,7 @@ def gerar_painel(execucao: dict[str, Any], com_lista: bool = False) -> str:
         )
     return f"""<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
-<title>Sentinela de editais: execução {_celula(execucao['execucao'])}</title>
+<title>Sentinela de editais: execução {_celula(execucao['execucao'])}</title>{assinatura}
 <style>
 body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #222; }}
 table {{ border-collapse: collapse; width: 100%; }}

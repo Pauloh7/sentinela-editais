@@ -4,7 +4,7 @@ Raspador de editais de licitação de portais municipais que só diz "deu certo"
 
 *Read in English: [README.md](README.md).*
 
-**No ar, atualizado todo dia:** [painel](https://pauloh7.github.io/sentinela-editais/) (novidades desde a última coleta e saúde de cada cidade) · [todos os editais](https://pauloh7.github.io/sentinela-editais/editais.html), com filtros · [CSV](https://pauloh7.github.io/sentinela-editais/editais.csv).
+**No ar, atualizado todo dia:** [painel](https://pauloh7.github.io/sentinela-editais/) (novidades desde a última coleta e saúde de cada cidade) · [todos os editais](https://pauloh7.github.io/sentinela-editais/editais.html), com filtros · [CSV](https://pauloh7.github.io/sentinela-editais/editais.csv) · [feed das novidades](https://pauloh7.github.io/sentinela-editais/novidades.xml) (Atom).
 
 <p>
 <img src="docs/painel.png" width="49%" alt="Painel: novidades de cada cidade desde a última coleta aprovada, depois o veredito, os totais e o cruzamento com o PNCP de cada cidade">
@@ -23,6 +23,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m sentinela.executar coletar cidades.yaml data --cidade Andradina --sem-pncp
 .venv/Scripts/python -m sentinela.executar reverificar data/execucoes/<data-hora> data   # regras atuais, sem rede
 .venv/Scripts/python -m sentinela.executar lista cidades.yaml data site    # todos os editais (site/editais.html e .csv)
+.venv/Scripts/python -m sentinela.executar feed data site                  # feed das novidades (site/novidades.xml)
 .venv/Scripts/python -m sentinela.executar orgaos 3502101                  # CNPJs de um município no PNCP
 .venv/Scripts/python -m pytest
 ```
@@ -35,7 +36,7 @@ Cada execução grava em `data/execucoes/<data-hora>/`:
 
 O painel da última execução também fica em `data/painel.html`.
 
-**Novidades.** Cada cidade é comparada, pelo id do edital no portal, com a sua última coleta aprovada: o painel abre com os editais novos (com link para a página do edital), os alterados (campo, antes e depois) e os removidos do portal, e conta à parte os que só mudaram a data de atualização. Essa base fica em `data/editais.jsonl` e `data/editais_base.json` (cidade → execução de origem). Só coleta com veredito `ok` ou `vazio_confirmado` é comparada e vira a nova base da cidade: uma coleta com `erro` ou `suspeito` pode ter lido só parte da listagem, e cada edital que faltasse sairia como removido. Nesse caso a cidade aparece como "não comparado", com o motivo, e mantém a base anterior.
+**Novidades.** Cada cidade é comparada, pelo id do edital no portal, com a sua última coleta aprovada: o painel abre com os editais novos (com link para a página do edital), os alterados (campo, antes e depois) e os removidos do portal, e conta à parte os que só mudaram a data de atualização. Essa base fica em `data/editais.jsonl` e `data/editais_base.json` (cidade → execução de origem). Só coleta com veredito `ok` ou `vazio_confirmado` é comparada e vira a nova base da cidade: uma coleta com `erro` ou `suspeito` pode ter lido só parte da listagem, e cada edital que faltasse sairia como removido. Nesse caso a cidade aparece como "não comparado", com o motivo, e mantém a base anterior. O [`novidades.xml`](https://pauloh7.github.io/sentinela-editais/novidades.xml) é um feed Atom com os editais novos e alterados das últimas 30 execuções, com link para o edital no portal, para acompanhar num leitor de feeds; cidade não comparada não gera entrada.
 
 ## Coleta agendada
 
