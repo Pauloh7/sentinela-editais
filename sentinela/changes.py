@@ -162,7 +162,7 @@ def _compact(notice: dict[str, Any]) -> dict[str, Any]:
     fields = notice.get("fields") or {}
     return {
         "portal_id": notice["portal_id"],
-        "number": fields.get("Nº Licitação"),
+        "number": fields.get("Nº Licitação") or fields.get("Nº Processo"),
         "method": fields.get("Modalidade"),
         "status": notice.get("status"),
         "title": notice.get("title"),

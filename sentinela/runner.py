@@ -25,13 +25,14 @@ from sentinela.changes import (
     serialize,
     summary,
 )
-from sentinela.collection import Collection, collect_city, read_stored
+from sentinela.collection import Collection
 from sentinela.models import TIMEZONE, Finding, Verdict
 from sentinela.panel import build_panel
 from sentinela.pncp import CrossCheck
+from sentinela.portals import PORTALS, portal_of
 from sentinela.servers import group_by_server
 from sentinela.text import slug
-from sentinela.verification import NO_PAGE_READ, verify_city
+from sentinela.verification import NO_PAGE_READ
 
 PNCP_WINDOW_DAYS = 60
 """Days of PNCP publications each run cross-checks, counting back from the day of the run."""
@@ -98,7 +99,7 @@ def _collect_server(cities: list[dict[str, Any]], run_dir: Path) -> dict[str, _T
     for city in cities:
         start = datetime.now(TIMEZONE)
         try:
-            collection = collect_city(city["host"], run_dir / slug(city["name"]))
+            collection = PORTALS[portal_of(city)].collect(city["host"], run_dir / slug(city["name"]))
         except Exception as error:
             log.exception("unexpected collection failure", extra={"city": city["name"]})
             detail = f"unexpected collection failure: {type(error).__name__}: {error}"
@@ -212,19 +213,15 @@ def collect(
             timed = futures_by_city[name].result()[name]
             collection = timed.collection
             prior = previous.get(name, {})
-            result = verify_city(
-                name,
-                city["host"],
-                collection.pages,
-                collection.csvs,
-                previous_structure=prior.get("structure"),
-                previous_total=prior.get("reported_total"),
-                collection_findings=collection.findings,
+            portal = portal_of(city)
+            result = PORTALS[portal].verify(
+                name, city["host"], collection, prior.get("structure"), prior.get("reported_total")
             )
             record: dict[str, Any] = {
                 "city": name,
                 "state": city.get("state"),
                 "host": city["host"],
+                "portal": portal,
                 "verdict": result.verdict.value,
                 "reported_total": result.reported_total,
                 "extracted_count": result.extracted_count,
@@ -353,21 +350,17 @@ def reverify(run_dir: Path, data_dir: Path) -> None:
     with (run_dir / "notices.jsonl").open("w", encoding="utf-8") as notices_output:
         for record in data["cities"]:
             name = record["city"]
-            collection = read_stored(run_dir / slug(name), record["host"])
+            portal = PORTALS[portal_of(record)]
+            collection = portal.read_stored(run_dir / slug(name), record["host"])
             from_network = [
                 Finding(Verdict(f["severity"]), f["rule"], f["detail"])
                 for f in record["findings"]
                 if f["rule"] in NETWORK_RULES and f["detail"] != NO_PAGE_READ
             ]
             prior = previous.get(name, {})
-            result = verify_city(
-                name,
-                record["host"],
-                collection.pages,
-                collection.csvs,
-                previous_structure=prior.get("structure"),
-                previous_total=prior.get("reported_total"),
-                collection_findings=from_network + collection.findings,
+            collection.findings[:0] = from_network
+            result = portal.verify(
+                name, record["host"], collection, prior.get("structure"), prior.get("reported_total")
             )
             pncp_path = run_dir / slug(name) / pncp_store.PNCP_FILE
             if pncp_path.exists():

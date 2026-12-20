@@ -1,6 +1,7 @@
-"""Collection of the listing pages and CSVs of an Instar portal.
+"""Collection of the listing pages and of the second reading of a portal: the CSV of each page on Instar, the JSON
+export of the whole list on Assesi.
 
-A city is collected in sequence, with a single session: ``/csv.php`` exports the
+An Instar city is collected in sequence, with a single session: ``/csv.php`` exports the
 last listing opened in the session, so each CSV is requested right after its
 page. Everything received is stored compressed, so a failure can be reproduced later.
 
@@ -23,6 +24,8 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from sentinela import assesi
+from sentinela.assesi import ExportRow
 from sentinela.instar import (
     ITEMS_PER_PAGE,
     StructureError,
@@ -49,6 +52,8 @@ class Collection:
     findings: list[Finding] = field(default_factory=list)
     requests: int = 0
     """HTTP requests sent to the portal, retries included."""
+    export: list[ExportRow] | StructureError | None = None
+    """Assesi only: the export read, its error, or ``None`` when the page had no export link."""
 
 
 def _store(folder: Path, name: str, content: bytes) -> None:
@@ -244,4 +249,143 @@ def read_stored(folder: Path, host: str) -> Collection:
             collection.csvs.append(read_csv(gzip.decompress(csv_path.read_bytes())))
         except StructureError as error:
             collection.csvs.append(error)
+    return collection
+
+
+EXPORT_FILE = "export.json"
+"""Name of the stored Assesi export, inside the folder of the city in the run (compressed, with ``.gz``)."""
+
+
+def collect_assesi(
+    host: str,
+    folder: Path,
+    pause: float = DEFAULT_PAUSE,
+    client: httpx.Client | None = None,
+) -> Collection:
+    """Collect every page of an Assesi listing and the JSON export of the whole list.
+
+    The export is requested right after the first page, whose link it comes from, so both describe the list at the
+    same moment; the other pages follow.
+
+    Args:
+        host: Scheme and domain of the site, without a trailing slash.
+        folder: Where to store the raw responses.
+        pause: Seconds between requests; the robots.txt ``Crawl-delay`` wins if it is longer.
+        client: HTTP client to use (the tests pass one with a fake transport).
+
+    Returns:
+        The pages, the export and the collection failures. The collection stops at the first failure.
+    """
+    collection = Collection()
+    own = client is None
+    client = client or httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
+    try:
+        try:
+            robots = _with_retry(partial(_robots, client, host), pause, collection, "robots.txt")
+        except httpx.HTTPError as error:
+            collection.findings.append(Finding(Verdict.ERROR, "robots", f"unreadable robots.txt: {error}"))
+            return collection
+        if robots is not None and (delay := robots.crawl_delay(USER_AGENT)) is not None:
+            pause = max(pause, float(delay))
+
+        def allowed(url: str) -> bool:
+            if robots is None or robots.can_fetch(USER_AGENT, url):
+                return True
+            collection.findings.append(Finding(Verdict.ERROR, "robots", f"robots.txt does not allow {url}"))
+            return False
+
+        page_number, total_pages = 1, 1
+        while page_number <= total_pages:
+            url = assesi.listing_url(host, page_number)
+            if not allowed(url):
+                return collection
+            try:
+                if page_number > 1:
+                    time.sleep(pause)
+                response = _with_retry(partial(_download, client, url), pause, collection, f"page {page_number}")
+                _store(folder, f"page_{page_number:03d}.html", response.content)
+                page = assesi.read_listing(response.text, host, page_number)
+            except httpx.HTTPError as error:
+                collection.findings.append(Finding(Verdict.ERROR, "collection", f"page {page_number}: {error}"))
+                return collection
+            except StructureError as error:
+                collection.findings.append(Finding(Verdict.ERROR, "structure", f"page {page_number}: {error}"))
+                return collection
+            collection.pages.append(page)
+            if page_number == 1:
+                collection.export = _download_export(client, host, response.text, folder, pause, collection, allowed)
+                if page.reported_total and page.notices:
+                    total_pages = math.ceil(page.reported_total / len(page.notices))
+            page_number += 1
+    finally:
+        if own:
+            client.close()
+    return collection
+
+
+def _download_export(
+    client: httpx.Client,
+    host: str,
+    first_page: str,
+    folder: Path,
+    pause: float,
+    collection: Collection,
+    allowed: Callable[[str], bool],
+) -> list[ExportRow] | StructureError | None:
+    """Download, store and read the JSON export linked from the first page.
+
+    Args:
+        client: HTTP client of the collection.
+        host: Base URL of the site.
+        first_page: HTML of the first page.
+        folder: Where to store the raw response.
+        pause: Seconds before the request.
+        collection: Collection that counts the request.
+        allowed: robots.txt check, which records the finding when the URL is not allowed.
+
+    Returns:
+        The export read, the error that stopped it, or ``None`` when the page has no export link.
+    """
+    url = assesi.export_link(first_page, host)
+    if url is None:
+        return None
+    if not allowed(url):
+        return StructureError("export not allowed by robots.txt")
+    try:
+        time.sleep(pause)
+        response = _with_retry(partial(_download, client, url), pause, collection, "export")
+    except httpx.HTTPError as error:
+        return StructureError(f"export not downloaded: {error}")
+    _store(folder, EXPORT_FILE, response.content)
+    try:
+        return assesi.read_export(response.content)
+    except StructureError as error:
+        return error
+
+
+def read_stored_assesi(folder: Path, host: str) -> Collection:
+    """Read back the raw responses of an earlier Assesi collection, without touching the network.
+
+    Args:
+        folder: Folder of the city inside the run.
+        host: Site the pages came from.
+
+    Returns:
+        The rebuilt collection; network failures of the original collection are not in the files.
+    """
+    collection = Collection()
+    for path in sorted(folder.glob("page_*.html.gz")):
+        page_number = int(path.name.split("_")[1].split(".")[0])
+        try:
+            html = gzip.decompress(path.read_bytes()).decode("utf-8")
+            collection.pages.append(assesi.read_listing(html, host, page_number))
+        except (UnicodeDecodeError, StructureError) as error:
+            collection.findings.append(Finding(Verdict.ERROR, "structure", f"page {page_number}: {error}"))
+            return collection
+    export = folder / f"{EXPORT_FILE}.gz"
+    if export.exists():
+        try:
+            collection.export = assesi.read_export(gzip.decompress(export.read_bytes()))
+        except StructureError as error:
+            collection.export = error
     return collection

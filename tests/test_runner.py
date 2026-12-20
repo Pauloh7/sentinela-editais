@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 import threading
@@ -16,6 +17,7 @@ from test_collection import _inocencia_portal
 
 from sentinela import cli, pncp, pncp_cache, pncp_store, runner, servers
 from sentinela import collection as collection_module
+from sentinela import portals as portal_registry
 
 DELAY = {"lenta": 0.4, "vizinha": 0.4, "media": 0.2, "rapida": 0.0}
 """Seconds each fake portal takes per response, so the first city of the file finishes last."""
@@ -112,7 +114,8 @@ def portals(monkeypatch: pytest.MonkeyPatch) -> Counter:
         finally:
             counter.leave(server)
 
-    monkeypatch.setattr(runner, "collect_city", fake_collect)
+    instar = portal_registry.PORTALS["instar"]
+    monkeypatch.setitem(portal_registry.PORTALS, "instar", dataclasses.replace(instar, collect=fake_collect))
     monkeypatch.setattr(servers, "addresses", lambda name: frozenset({ADDRESSES[name]}))
     return counter
 
