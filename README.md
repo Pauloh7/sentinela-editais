@@ -87,6 +87,8 @@ So the 11 rightmost columns are read by position from the end, the record is reb
 
 **robots.txt.** The collector reads each portal's robots.txt before starting and honours `Crawl-delay`. The listing pages live under `/portal/editais/`; what the portals disallow is `/editais/`, where the notice files are, which the scraper does not download.
 
+**Load on the portals.** Up to four portals are collected at the same time, never two on the same server. Within a portal there is a single session and one request at a time, with a 2-second pause between requests (or the `Crawl-delay`, if longer), so no server gets more traffic than in a sequential run. The PNCP is queried one municipality at a time. `--portais-simultaneos 1` collects one portal after the other.
+
 ## Third source: the PNCP
 
 Law 14.133/2021 requires public purchases to be published on the PNCP, which has a public API. For each city hall with a CNPJ (Brazilian company registry number) in `cidades.yaml`, the scraper fetches the purchases of the last 60 days and looks for each one among the scraped notices.

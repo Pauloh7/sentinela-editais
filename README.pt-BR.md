@@ -82,6 +82,8 @@ Por isso as 11 colunas da direita são lidas pela posição a partir do fim, o r
 
 **robots.txt.** A coleta lê o robots.txt de cada portal antes de começar e respeita o `Crawl-delay`. As páginas da listagem ficam em `/portal/editais/`; o que os portais bloqueiam é `/editais/`, onde estão os arquivos dos editais, que o raspador não baixa.
 
+**Carga nos portais.** Até quatro portais são coletados ao mesmo tempo, nunca dois no mesmo servidor. Dentro de um portal há uma única sessão e uma requisição por vez, com 2 segundos de pausa entre elas (ou o `Crawl-delay`, se for maior), então nenhum servidor recebe mais tráfego do que numa coleta em sequência. O PNCP é consultado um município por vez. `--portais-simultaneos 1` coleta um portal depois do outro.
+
 ## Terceira fonte: o PNCP
 
 A Lei 14.133/2021 obriga a publicação das contratações no PNCP, que tem API pública. Para cada prefeitura com CNPJ em `cidades.yaml`, o raspador busca as contratações dos últimos 60 dias e procura cada uma entre os editais raspados.

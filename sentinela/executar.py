@@ -4,6 +4,7 @@ Uso::
 
     python -m sentinela.executar coletar cidades.yaml data
     python -m sentinela.executar coletar cidades.yaml data --cidade Andradina --sem-pncp
+    python -m sentinela.executar coletar cidades.yaml data --portais-simultaneos 1
     python -m sentinela.executar reverificar data/execucoes/20261219T001341 data
     python -m sentinela.executar pncp data/execucoes/20261219T001341 cidades.yaml
     python -m sentinela.executar orgaos 3502101
@@ -14,15 +15,18 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import traceback
 import unicodedata
-from dataclasses import asdict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import yaml
 
-from sentinela.coleta import coletar_cidade, ler_guardados
+from sentinela.coleta import Coleta, coletar_cidade, ler_guardados
 from sentinela.modelos import Achado, Edital, Veredito
 from sentinela.painel import gerar_painel, situacao_pncp
 from sentinela.pncp import compras_de_registros, cruzar, orgaos_do_municipio, registros_do_orgao
@@ -30,6 +34,8 @@ from sentinela.verificacao import verificar_cidade
 
 FUSO = timezone(timedelta(hours=-3))
 JANELA_PNCP_DIAS = 60
+PORTAIS_SIMULTANEOS = 4
+"""Portais coletados ao mesmo tempo; dentro de cada portal a coleta segue uma requisição por vez, com a pausa."""
 
 
 def _execucao_anterior(pasta_dados: Path, atual: str) -> dict[str, dict[str, Any]]:
@@ -118,14 +124,73 @@ def _imprimir_pncp(cruzamento: dict[str, Any] | None, consultado: bool) -> None:
         print(f"      primeira falha: {cruzamento['falhas'][0][:160]}", flush=True)
 
 
-def coletar(arquivo_cidades: Path, pasta_dados: Path, so_cidade: str | None, com_pncp: bool) -> Path:
+@dataclass
+class _ColetaCronometrada:
+    """Coleta de uma cidade com o horário em que começou e terminou."""
+
+    coleta: Coleta
+    inicio: datetime
+    fim: datetime
+
+
+def _servidor(host: str) -> str:
+    """Chave do servidor de um portal, para nunca coletar dois portais do mesmo servidor ao mesmo tempo.
+
+    Args:
+        host: URL base do portal.
+
+    Returns:
+        O nome do servidor em minúsculas, sem ``www.``.
+    """
+    nome = urlparse(host).netloc.lower()
+    return nome.removeprefix("www.")
+
+
+def _coletar_servidor(cidades: list[dict[str, Any]], pasta_execucao: Path) -> dict[str, _ColetaCronometrada]:
+    """Coleta, uma depois da outra, as cidades de um mesmo servidor.
+
+    Uma exceção inesperada numa cidade vira achado de erro dessa cidade, com o rastro impresso, e não derruba as
+    outras cidades nem a execução.
+
+    Args:
+        cidades: Cidades do arquivo YAML que ficam no mesmo servidor.
+        pasta_execucao: Pasta da execução.
+
+    Returns:
+        Nome da cidade → sua coleta cronometrada.
+    """
+    coletas: dict[str, _ColetaCronometrada] = {}
+    for cidade in cidades:
+        inicio = datetime.now(FUSO)
+        try:
+            coleta = coletar_cidade(cidade["host"], pasta_execucao / _slug(cidade["nome"]))
+        except Exception as erro:
+            traceback.print_exc()
+            detalhe = f"falha inesperada na coleta: {type(erro).__name__}: {erro}"
+            coleta = Coleta(achados=[Achado(Veredito.ERRO, "coleta", detalhe)])
+        coletas[cidade["nome"]] = _ColetaCronometrada(coleta, inicio, datetime.now(FUSO))
+    return coletas
+
+
+def coletar(
+    arquivo_cidades: Path,
+    pasta_dados: Path,
+    so_cidade: str | None,
+    com_pncp: bool,
+    simultaneos: int = PORTAIS_SIMULTANEOS,
+) -> Path:
     """Roda a coleta e a verificação de todas as cidades do arquivo.
+
+    Até ``simultaneos`` portais são coletados ao mesmo tempo, cada servidor por uma única linha de execução. A
+    verificação, o PNCP (um órgão por vez) e a gravação seguem a ordem do arquivo YAML, à medida que cada coleta
+    termina.
 
     Args:
         arquivo_cidades: YAML com as cidades.
         pasta_dados: Pasta onde ficam as execuções e o painel.
         so_cidade: Se informado, roda só a cidade com esse nome.
         com_pncp: Se ``False``, pula o cruzamento com o PNCP.
+        simultaneos: Quantos portais coletar ao mesmo tempo (1 = um depois do outro).
 
     Returns:
         A pasta da execução.
@@ -140,13 +205,25 @@ def coletar(arquivo_cidades: Path, pasta_dados: Path, so_cidade: str | None, com
     fim = agora.date()
     inicio = fim - timedelta(days=JANELA_PNCP_DIAS)
 
+    por_servidor: dict[str, list[dict[str, Any]]] = {}
+    for cidade in cidades:
+        por_servidor.setdefault(_servidor(cidade["host"]), []).append(cidade)
+
     resultados: list[dict[str, Any]] = []
     pasta_execucao.mkdir(parents=True, exist_ok=True)
-    with (pasta_execucao / "editais.jsonl").open("w", encoding="utf-8") as saida_editais:
+    with (
+        ThreadPoolExecutor(max_workers=max(1, simultaneos)) as executor,
+        (pasta_execucao / "editais.jsonl").open("w", encoding="utf-8") as saida_editais,
+    ):
+        futuros = {
+            servidor: executor.submit(_coletar_servidor, grupo, pasta_execucao)
+            for servidor, grupo in por_servidor.items()
+        }
         for cidade in cidades:
             nome = cidade["nome"]
-            print(f"[{datetime.now(FUSO):%H:%M:%S}] {nome}", flush=True)
-            coleta = coletar_cidade(cidade["host"], pasta_execucao / _slug(nome))
+            cronometrada = futuros[_servidor(cidade["host"])].result()[nome]
+            coleta = cronometrada.coleta
+            print(f"[{cronometrada.inicio:%H:%M:%S}-{cronometrada.fim:%H:%M:%S}] {nome}", flush=True)
             previo = anterior.get(nome, {})
             resultado = verificar_cidade(
                 nome,
@@ -309,6 +386,7 @@ def main() -> None:
     p_coletar.add_argument("dados", type=Path)
     p_coletar.add_argument("--cidade")
     p_coletar.add_argument("--sem-pncp", action="store_true")
+    p_coletar.add_argument("--portais-simultaneos", type=int, default=PORTAIS_SIMULTANEOS)
     p_reverificar = sub.add_parser("reverificar", help="aplica as regras atuais a uma execução gravada")
     p_reverificar.add_argument("execucao", type=Path)
     p_reverificar.add_argument("dados", type=Path)
@@ -321,7 +399,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.comando == "coletar":
-        pasta = coletar(args.cidades, args.dados, args.cidade, not args.sem_pncp)
+        pasta = coletar(args.cidades, args.dados, args.cidade, not args.sem_pncp, args.portais_simultaneos)
         print(f"resultado em {pasta}")
     elif args.comando == "reverificar":
         reverificar(args.execucao, args.dados)
