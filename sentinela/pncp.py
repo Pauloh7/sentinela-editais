@@ -20,7 +20,8 @@ import httpx
 from sentinela.modelos import Edital
 from sentinela.texto import numero_e_ano
 
-URL_CONSULTA = "https://pncp.gov.br/api/consulta/v1/contratacoes/publicacao"
+URL_CONSULTA = "https://www.pncp.gov.br/api/consulta/v1/contratacoes/publicacao"
+"""Com ``www.``: desde 19/12/2026, ``pncp.gov.br`` serve um certificado válido só para ``www.pncp.gov.br``."""
 MODALIDADES = range(1, 21)
 """Códigos de ``/api/pncp/v1/modalidades``, todos ativos em 18/12/2026."""
 TAMANHO_PAGINA = 50

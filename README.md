@@ -187,6 +187,8 @@ Before that pass, Andradina had already shown two failures of the CSV reader: a 
 
 Run `20261219T153309`, from 15:33 to 15:49 on Dec 19, 2026, with the code of commit `a1e632b`: the 11 cities got the same verdicts and totals as the run above, and the 8,564 notices were identical field by field (compared by city and portal id). The PNCP cross-check failed in the 10 cities with a CNPJ: `pncp.gov.br` was serving a certificate issued at 04:57 that day and valid only for `www.pncp.gov.br`, and all 20 queries of each city ended in `CERTIFICATE_VERIFY_FAILED`. The panel showed "falhou (20 consultas)" ("failed (20 queries)") for each city instead of zero purchases, and the verdicts did not change, since the PNCP does not count towards them.
 
+On Dec 20, 2026 the collector was switched to `www.pncp.gov.br`. The PNCP records for this run were downloaded again for the same window (Oct 20 to Dec 19, 2026) with the `pncp` command, with no failed query, and `reverificar` redid the cross-check: in the 10 cities it came out identical to the run above.
+
 ## Known limits
 
 - The sample of cities comes from the Instar portals that [Querido Diário](https://github.com/okfn-brasil/querido-diario) uses for official gazettes (111 on Dec 16, 2026). In a sample of 20 of them, checked on Dec 18, 2026, 17 had the notice module, Brejo Alegre and Porangaba returned a page without a list, and São Roque redirects to a 404 page. The total number of city halls using Instar was not surveyed.

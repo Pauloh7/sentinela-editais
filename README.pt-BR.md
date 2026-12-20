@@ -182,6 +182,8 @@ Antes dessa passada, Andradina já tinha mostrado duas falhas do leitor do CSV: 
 
 Execução `20261219T153309`, de 15h33 a 15h49 de 19/12/2026, com o código do commit `a1e632b`: as 11 cidades tiveram os mesmos vereditos e totais da execução acima, e os 8.564 editais saíram idênticos campo a campo (comparados por cidade e id do portal). O cruzamento com o PNCP falhou nas 10 cidades com CNPJ: `pncp.gov.br` estava servindo um certificado emitido às 04h57 desse dia e válido só para `www.pncp.gov.br`, e as 20 consultas de cada cidade terminaram em `CERTIFICATE_VERIFY_FAILED`. O painel mostrou "falhou (20 consultas)" em cada cidade, e não zero compras, e os vereditos não mudaram, porque o PNCP não entra neles.
 
+Em 20/12/2026 a coleta passou a usar `www.pncp.gov.br`. Os registros do PNCP desta execução foram baixados de novo na mesma janela (20/10 a 19/12/2026) com o comando `pncp`, sem nenhuma consulta falhando, e o `reverificar` refez o cruzamento: nas 10 cidades ele saiu idêntico ao da execução acima.
+
 ## Limites conhecidos
 
 - A amostra de cidades vem dos portais Instar que o [Querido Diário](https://github.com/okfn-brasil/querido-diario) usa para diários oficiais (111 em 16/12/2026). Numa amostra de 20 delas, conferida em 18/12/2026, 17 tinham o módulo de editais, Brejo Alegre e Porangaba devolveram página sem lista e São Roque redireciona para uma página 404. O total de prefeituras que usam a Instar não foi levantado.
