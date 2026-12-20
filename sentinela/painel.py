@@ -6,9 +6,13 @@ import html
 from collections import Counter
 from typing import Any
 
+from sentinela.novidades import resumo as resumo_novidades
 from sentinela.pncp import PREFIXOS_COMPETITIVOS
 
 ROTULO_GRAVIDADE = {"ok": "nota", "suspeito": "suspeito", "erro": "erro"}
+
+ITENS_POR_LISTA = 30
+"""Editais mostrados em cada lista de novidades; o resto fica só na contagem e no ``resultado.json``."""
 
 CORES = {
     "ok": "#1f7a3a",
@@ -100,16 +104,101 @@ def situacao_pncp(cruzamento: dict[str, Any] | None, consultado: bool) -> str:
     return "; ".join(resumo_cruzamento(cruzamento))
 
 
-def gerar_painel(execucao: dict[str, Any]) -> str:
-    """Monta o HTML do painel a partir do ``resultado.json`` de uma execução.
+def url_edital(host: str, id_portal: int) -> str:
+    """Endereço da página de um edital no portal Instar, no formato do link de detalhe da listagem.
+
+    Args:
+        host: URL base do portal.
+        id_portal: Id do edital.
+
+    Returns:
+        A URL, ex. ``https://www.andradina.sp.gov.br/portal/editais/0/1/1692/``.
+    """
+    return f"{host}/portal/editais/0/1/{id_portal}/"
+
+
+def _edital_curto(host: str, edital: dict[str, Any], com_link: bool) -> str:
+    """Um edital das novidades numa linha: número e modalidade (com link), situação e objeto.
+
+    Args:
+        host: URL base do portal.
+        edital: Edital compacto das novidades.
+        com_link: Se o número leva à página do edital (não para os removidos).
+
+    Returns:
+        O item ``<li>`` em HTML.
+    """
+    rotulo = _celula(f"{edital.get('modalidade') or 'Edital'} {edital.get('numero') or edital['titulo']}")
+    if com_link:
+        rotulo = f"<a href='{_celula(url_edital(host, edital['id_portal']))}'>{rotulo}</a>"
+    situacao = f" ({_celula(edital['situacao'])})" if edital.get("situacao") else ""
+    return f"<li>{rotulo}{situacao}: {_celula(edital.get('descricao') or edital.get('titulo'))}</li>"
+
+
+def _lista(titulo: str, itens: list[str]) -> str:
+    """Uma lista de novidades com no máximo ``ITENS_POR_LISTA`` itens.
+
+    Args:
+        titulo: Nome da lista.
+        itens: Itens ``<li>`` já montados.
+
+    Returns:
+        O HTML da lista, ou vazio se não há itens.
+    """
+    if not itens:
+        return ""
+    resto = len(itens) - ITENS_POR_LISTA
+    mais = f"<li>e mais {resto}, no resultado.json</li>" if resto > 0 else ""
+    return f"<p><b>{_celula(titulo)}</b></p><ul>{''.join(itens[:ITENS_POR_LISTA])}{mais}</ul>"
+
+
+def secao_novidades(execucao: dict[str, Any]) -> str:
+    """Seção do painel com o que mudou em cada cidade desde a última coleta aprovada.
 
     Args:
         execucao: Conteúdo do ``resultado.json``.
 
     Returns:
+        O HTML da seção, ou vazio se a execução é de antes das novidades.
+    """
+    blocos: list[str] = []
+    for cidade in execucao["cidades"]:
+        novidades = cidade.get("novidades")
+        if novidades is None:
+            continue
+        host = cidade["host"]
+        corpo = "".join([
+            _lista("Novos", [_edital_curto(host, e, True) for e in novidades["novos"]]),
+            _lista("Alterados", [
+                f"<li><a href='{_celula(url_edital(host, a['id_portal']))}'>{_celula(a['titulo'])}</a>: "
+                + "; ".join(
+                    f"{_celula(m['campo'])}: {_celula(m['antes'])} → {_celula(m['depois'])}" for m in a["mudancas"]
+                )
+                + "</li>"
+                for a in novidades["alterados"]
+            ]),
+            _lista("Removidos do portal", [_edital_curto(host, e, False) for e in novidades["removidos"]]),
+        ])
+        cabecalho = f"<b>{_celula(cidade['cidade'])}</b>: {_celula(resumo_novidades(novidades))}"
+        blocos.append(f"<details><summary>{cabecalho}</summary>{corpo}</details>" if corpo else f"<p>{cabecalho}</p>")
+    if not blocos:
+        return ""
+    return "<h2>Novidades desde a última coleta aprovada</h2>" + "".join(blocos) + "<h2>Saúde da coleta</h2>"
+
+
+def gerar_painel(execucao: dict[str, Any], com_lista: bool = False) -> str:
+    """Monta o HTML do painel a partir do ``resultado.json`` de uma execução.
+
+    Args:
+        execucao: Conteúdo do ``resultado.json``.
+        com_lista: Se o painel leva o link para a lista de editais (``editais.html``, na mesma pasta), como na
+            página publicada.
+
+    Returns:
         O documento HTML completo.
     """
     linhas: list[str] = []
+    lista = " <a href='editais.html'>Lista de todos os editais</a>." if com_lista else ""
     consultado = execucao.get("janela_pncp") is not None
     for cidade in execucao["cidades"]:
         cor = CORES.get(cidade["veredito"], "#555")
@@ -151,9 +240,12 @@ th, td {{ border-bottom: 1px solid #ddd; padding: .5rem; vertical-align: top; te
 td.n {{ text-align: right; font-variant-numeric: tabular-nums; }}
 .v {{ color: #fff; padding: .15rem .5rem; border-radius: .3rem; font-size: .85rem; }}
 ul {{ margin: 0; padding-left: 1.1rem; font-size: .85rem; }}
+details {{ margin: .4rem 0; }}
+summary {{ cursor: pointer; }}
 </style></head><body>
 <h1>Sentinela de editais</h1>
-<p>Execução {_celula(execucao['execucao'])}. Janela do PNCP: {_celula(execucao.get('janela_pncp'))}.</p>
+<p>Execução {_celula(execucao['execucao'])}. Janela do PNCP: {_celula(execucao.get('janela_pncp'))}.{lista}</p>
+{secao_novidades(execucao)}
 <table>
 <thead><tr><th>Cidade</th><th>Veredito</th><th>Total no portal</th><th>Extraídos</th>
 <th>Páginas</th><th>PNCP</th><th>Achados</th></tr></thead>

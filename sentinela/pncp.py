@@ -9,6 +9,7 @@ perdeu, e as duas hipóteses ficam no relatório para conferência.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -37,8 +38,71 @@ PADROES_SEM_ANO = {
 
 Todas exigem a mesma família de modalidade e exatamente um edital candidato.
 """
-TENTATIVAS_429 = 6
-"""Tentativas quando a API responde 429 (limite de requisições)."""
+TENTATIVAS = 6
+"""Tentativas de cada consulta quando a API responde 429 ou 5xx, ou a conexão cai."""
+STATUS_PARA_REPETIR = frozenset({429, 500, 502, 503, 504})
+"""Limite de requisições (429) e erros de servidor que a API devolve sem dizer nada sobre a consulta."""
+QUEDAS_DE_CONEXAO = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+"""Falhas de rede que ganham nova tentativa: nenhuma delas traz resposta da API."""
+ESPERA_MINIMA = 5.0
+"""Segundos de espera antes de repetir, quando a API não manda ``Retry-After``; dobra a cada tentativa."""
+ESPERA_MAXIMA = 60.0
+"""Teto da espera entre tentativas, em segundos."""
+INTERVALO = 2.5
+"""Segundos mínimos entre o início de dois pedidos ao PNCP, contando todas as linhas de execução.
+
+A API não manda ``Retry-After`` nem diz o limite. Medido em 20/12/2026, de uma máquina no Brasil: com 2 s entre os
+pedidos, 45 seguidos sem 429; com cerca de 1,5 s (a pausa antiga de 1 s mais a resposta), 429 a partir do 8º; numa
+rajada, a partir do 13º, e a API voltou a responder uns 40 s depois.
+"""
+
+
+class Ritmo:
+    """Espaça os pedidos ao PNCP: cada um começa pelo menos ``intervalo`` segundos depois do anterior.
+
+    É compartilhado entre as linhas de execução, porque o limite da API vale para o endereço de origem, não para a
+    consulta.
+    """
+
+    def __init__(self, intervalo: float) -> None:
+        """Cria o ritmo sem nenhum pedido feito.
+
+        Args:
+            intervalo: Segundos entre o início de dois pedidos.
+        """
+        self.intervalo = intervalo
+        self._trava = threading.Lock()
+        self._proximo = 0.0
+
+    def esperar(self) -> None:
+        """Reserva a próxima vaga e dorme até ela."""
+        with self._trava:
+            agora = time.monotonic()
+            vaga = max(agora, self._proximo)
+            self._proximo = vaga + self.intervalo
+        if vaga > agora:
+            time.sleep(vaga - agora)
+
+
+RITMO = Ritmo(INTERVALO)
+"""Ritmo único de todos os pedidos ao PNCP neste processo."""
+
+
+@dataclass
+class Medicao:
+    """Quanto as consultas de um órgão custaram: pedidos feitos, repetições por motivo e tempo total."""
+
+    pedidos: int = 0
+    repeticoes: dict[str, int] = field(default_factory=dict)
+    segundos: float = 0.0
+
+    def repetir(self, motivo: str) -> None:
+        """Conta uma repetição.
+
+        Args:
+            motivo: Status HTTP (ex. ``"429"``) ou nome da queda de conexão.
+        """
+        self.repeticoes[motivo] = self.repeticoes.get(motivo, 0) + 1
 
 
 @dataclass
@@ -75,37 +139,57 @@ class Cruzamento:
     falhas: list[str] = field(default_factory=list)
 
 
-def _consultar(cliente: httpx.Client, parametros: dict[str, object], pausa: float) -> httpx.Response:
-    """Faz uma consulta ao PNCP, esperando e repetindo quando a API devolve 429.
+def _consultar(
+    cliente: httpx.Client,
+    parametros: dict[str, object],
+    ritmo: Ritmo,
+    medicao: Medicao | None = None,
+) -> httpx.Response:
+    """Faz uma consulta ao PNCP, esperando e repetindo em 429, 5xx e queda de conexão.
 
     Args:
         cliente: Cliente HTTP.
         parametros: Parâmetros da consulta.
-        pausa: Espera antes da requisição, em segundos.
+        ritmo: Espaçamento entre os pedidos.
+        medicao: Onde contar os pedidos e as repetições, se informado.
 
     Returns:
-        A resposta final (pode ser 429 se as tentativas acabarem).
+        A resposta final, que pode ser 429 ou 5xx se as tentativas acabarem.
 
     Raises:
-        httpx.HTTPError: Em falha de rede.
+        httpx.HTTPError: Se a última tentativa terminar em queda de conexão, ou em outra falha de rede.
     """
-    espera = pausa
-    for _ in range(TENTATIVAS_429):
-        time.sleep(espera)
-        resposta = cliente.get(URL_CONSULTA, params=parametros)
-        if resposta.status_code != 429:
+    medicao = medicao or Medicao()
+    espera = 0.0
+    for tentativa in range(1, TENTATIVAS + 1):
+        ultima = tentativa == TENTATIVAS
+        if espera:
+            time.sleep(espera)
+        ritmo.esperar()
+        medicao.pedidos += 1
+        try:
+            resposta = cliente.get(URL_CONSULTA, params=parametros)
+        except QUEDAS_DE_CONEXAO as erro:
+            if ultima:
+                raise
+            medicao.repetir(type(erro).__name__)
+            espera = min(max(espera * 2, ESPERA_MINIMA), ESPERA_MAXIMA)
+            continue
+        if resposta.status_code not in STATUS_PARA_REPETIR or ultima:
             return resposta
+        medicao.repetir(str(resposta.status_code))
         indicado = resposta.headers.get("Retry-After", "")
-        espera = float(indicado) if indicado.isdigit() else max(espera * 2, 5.0)
-    return resposta
+        espera = float(indicado) if indicado.isdigit() else min(max(espera * 2, ESPERA_MINIMA), ESPERA_MAXIMA)
+    raise AssertionError("inalcançável: a última tentativa sempre devolve ou levanta")
 
 
 def registros_do_orgao(
     cnpj: str,
     inicio: date,
     fim: date,
-    pausa: float = 1.0,
+    ritmo: Ritmo = RITMO,
     cliente: httpx.Client | None = None,
+    medicao: Medicao | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Baixa do PNCP os registros de contratação de um órgão numa janela de datas.
 
@@ -117,12 +201,15 @@ def registros_do_orgao(
         cnpj: CNPJ do órgão, só dígitos.
         inicio: Primeiro dia da janela de publicação.
         fim: Último dia da janela.
-        pausa: Segundos entre requisições.
+        ritmo: Espaçamento entre os pedidos (o padrão é o único do processo).
         cliente: Cliente HTTP a usar.
+        medicao: Onde registrar pedidos, repetições e tempo, se informado.
 
     Returns:
         Os registros como a API os devolve e as falhas (modalidade e motivo).
     """
+    medicao = medicao or Medicao()
+    comeco = time.monotonic()
     proprio = cliente is None
     cliente = cliente or httpx.Client(timeout=60)
     registros: list[dict[str, Any]] = []
@@ -140,7 +227,7 @@ def registros_do_orgao(
                     "tamanhoPagina": TAMANHO_PAGINA,
                 }
                 try:
-                    resposta = _consultar(cliente, parametros, pausa)
+                    resposta = _consultar(cliente, parametros, ritmo, medicao)
                 except httpx.HTTPError as erro:
                     falhas.append(f"modalidade {modalidade}, página {pagina}: {erro}")
                     break
@@ -149,11 +236,16 @@ def registros_do_orgao(
                 if resposta.status_code != 200:
                     falhas.append(f"modalidade {modalidade}, página {pagina}: HTTP {resposta.status_code}")
                     break
-                dados = resposta.json()
+                try:
+                    dados = resposta.json()
+                except ValueError as erro:
+                    falhas.append(f"modalidade {modalidade}, página {pagina}: JSON ilegível ({erro})")
+                    break
                 total_paginas = int(dados.get("totalPaginas") or 1)
                 registros.extend(dados.get("data") or [])
                 pagina += 1
     finally:
+        medicao.segundos += time.monotonic() - comeco
         if proprio:
             cliente.close()
     return registros, falhas
@@ -195,7 +287,7 @@ def compras_do_orgao(
     cnpj: str,
     inicio: date,
     fim: date,
-    pausa: float = 1.0,
+    ritmo: Ritmo = RITMO,
     cliente: httpx.Client | None = None,
 ) -> tuple[list[Compra], list[str]]:
     """Baixa e converte as contratações de um órgão (``registros_do_orgao`` + ``compras_de_registros``).
@@ -204,13 +296,13 @@ def compras_do_orgao(
         cnpj: CNPJ do órgão, só dígitos.
         inicio: Primeiro dia da janela de publicação.
         fim: Último dia da janela.
-        pausa: Segundos entre requisições.
+        ritmo: Espaçamento entre os pedidos.
         cliente: Cliente HTTP a usar.
 
     Returns:
         As contratações e as falhas.
     """
-    registros, falhas = registros_do_orgao(cnpj, inicio, fim, pausa, cliente)
+    registros, falhas = registros_do_orgao(cnpj, inicio, fim, ritmo, cliente)
     compras, falhas_conversao = compras_de_registros(cnpj, registros)
     return compras, falhas + falhas_conversao
 
@@ -220,7 +312,7 @@ def orgaos_do_municipio(
     inicio: date,
     fim: date,
     modalidades: tuple[int, ...] = (6, 8),
-    pausa: float = 1.0,
+    ritmo: Ritmo = RITMO,
 ) -> dict[str, str]:
     """Lista os órgãos que publicaram no PNCP com sede num município.
 
@@ -232,7 +324,7 @@ def orgaos_do_municipio(
         inicio: Primeiro dia da janela.
         fim: Último dia da janela.
         modalidades: Modalidades consultadas (pregão eletrônico e dispensa são as mais comuns).
-        pausa: Segundos entre requisições.
+        ritmo: Espaçamento entre os pedidos.
 
     Returns:
         CNPJ → razão social, dos órgãos encontrados.
@@ -250,7 +342,7 @@ def orgaos_do_municipio(
                     "pagina": 1,
                     "tamanhoPagina": TAMANHO_PAGINA,
                 },
-                pausa,
+                ritmo,
             )
             if resposta.status_code == 204:
                 continue

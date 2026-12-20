@@ -7,6 +7,15 @@ A scraper for public procurement notices from Brazilian city halls that only say
 
 *Leia em português: [README.pt-BR.md](README.pt-BR.md).*
 
+**Live, updated every day:** [panel](https://pauloh7.github.io/sentinela-editais/) (what changed since the last collection and the health of each city) · [every notice](https://pauloh7.github.io/sentinela-editais/editais.html), with filters · [CSV](https://pauloh7.github.io/sentinela-editais/editais.csv).
+
+<p>
+<img src="docs/painel.png" width="49%" alt="Panel: what changed in each city since the last approved collection, then each city's verdict, totals and PNCP cross-check">
+<img src="docs/lista.png" width="49%" alt="List of every notice, newest first, with search and filters by city, procurement type and status">
+</p>
+
+*Panel and notice list of the run of Dec 20, 2026 at 08:22 (Brasília time), generated on a local machine with the code of this repository. The pages are in Portuguese.*
+
 Most scrapers fail silently: the site changes a CSS class, the pagination or the wording of a message, and the code keeps running, only returning less data, or none. This project collects the procurement notices (*editais de licitação*) of city halls that use the same portal vendor (Instar Tecnologia) and checks every run in three independent ways: the HTML listing, the CSV the portal itself exports, and the PNCP (Portal Nacional de Contratações Públicas, Brazil's national public procurement portal).
 
 The code, the CLI messages and the HTML panel are in Portuguese, like the portals and the data they read.
@@ -14,10 +23,11 @@ The code, the CLI messages and the HTML panel are in Portuguese, like the portal
 ## How it works
 
 ```
-python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m sentinela.executar coletar cidades.yaml data       # every city
 .venv/Scripts/python -m sentinela.executar coletar cidades.yaml data --cidade Andradina --sem-pncp
 .venv/Scripts/python -m sentinela.executar reverificar data/execucoes/<timestamp> data   # current rules, no network
+.venv/Scripts/python -m sentinela.executar lista cidades.yaml data site    # every notice (site/editais.html and .csv)
 .venv/Scripts/python -m sentinela.executar orgaos 3502101                  # a municipality's CNPJs on the PNCP
 .venv/Scripts/python -m pytest
 ```
@@ -30,14 +40,17 @@ Each run writes to `data/execucoes/<timestamp>/`:
 
 The panel of the latest run is also copied to `data/painel.html`.
 
+**What changed.** Each city is compared, by the notice's id on the portal, with its last approved collection: the panel opens with the new notices (linked to the notice's page), the changed ones (field, before and after) and the ones removed from the portal, and counts apart those whose only change is the portal's update date. That baseline lives in `data/editais.jsonl` and `data/editais_base.json` (city → run it came from). Only a collection with verdict `ok` or `vazio_confirmado` is compared and becomes the city's new baseline: an `erro` or `suspeito` collection may have read only part of the listing, and every notice it missed would show up as removed. In that case the city shows as "não comparado" (not compared), with the reason, and keeps its previous baseline.
+
 ## Scheduled collection
 
-[`.github/workflows/coleta.yml`](.github/workflows/coleta.yml) runs the full collection every day at 06:00 (Brasília time) on GitHub Actions:
+[`.github/workflows/coleta.yml`](.github/workflows/coleta.yml) runs the full collection every day at 06:17 (Brasília time) on GitHub Actions, off the start of the hour, when GitHub delays scheduled runs the most:
 
-- the latest panel is published at **https://pauloh7.github.io/sentinela-editais/** (in Portuguese, like the rest of the output);
-- each run's `resultado.json` and panel are committed to the [`dados`](https://github.com/Pauloh7/sentinela-editais/tree/dados) branch, which is where the next run reads the previous structure and totals from;
+- the latest panel is published at **https://pauloh7.github.io/sentinela-editais/** (in Portuguese, like the rest of the output), along with [`editais.html`](https://pauloh7.github.io/sentinela-editais/editais.html): every notice of each city's last approved collection, newest first, filtered by city, procurement type, status and words in the number or description, and [`editais.csv`](https://pauloh7.github.io/sentinela-editais/editais.csv) with the same notices and the full description;
+- each run's `resultado.json` and panel are committed to the [`dados`](https://github.com/Pauloh7/sentinela-editais/tree/dados) branch, which is where the next run reads the previous structure and totals from, along with the baseline for what changed (`editais.jsonl` and `editais_base.json`, only the current version; git keeps the history);
 - the raw responses and `editais.jsonl` are kept as an artifact of the workflow run for 90 days;
-- the run turns red when any city ends `erro` or `suspeito`, so GitHub notifies the owner; a PNCP failure is only a warning, since the PNCP does not count towards the verdict.
+- the run turns red when any city ends `erro` or `suspeito`, so GitHub notifies the owner; a PNCP failure is only a warning, since the PNCP does not count towards the verdict, until it fails in the same city for 3 runs in a row, when it also turns the run red;
+- the run's summary page on GitHub Actions has a table with each city's verdict, totals, PNCP status and cost (requests, retries, seconds) and what changed.
 
 Before scheduling, a probe on Dec 19, 2026 checked that a GitHub runner (in the United States) gets the same answers as a machine in Brazil: robots.txt, the first listing page and the CSV of all 11 portals.
 
@@ -87,7 +100,9 @@ So the 11 rightmost columns are read by position from the end, the record is reb
 
 **robots.txt.** The collector reads each portal's robots.txt before starting and honours `Crawl-delay`. The listing pages live under `/portal/editais/`; what the portals disallow is `/editais/`, where the notice files are, which the scraper does not download.
 
-**Load on the portals.** Up to four portals are collected at the same time, never two on the same server. Within a portal there is a single session and one request at a time, with a 2-second pause between requests (or the `Crawl-delay`, if longer), so no server gets more traffic than in a sequential run. The PNCP is queried one municipality at a time. `--portais-simultaneos 1` collects one portal after the other.
+**Load on the portals.** Up to four portals are collected at the same time, never two on the same server: portals that share a name (with or without `www.`) or an IP address are collected one after the other, because different Instar domains answer from the same IP (on Dec 20, 2026, Candeias, Itapuí and Inocência on 177.70.14.19). Within a portal there is a single session and one request at a time, with a 2-second pause between requests (or the `Crawl-delay`, if longer), so no server gets more traffic than in a sequential run. `--portais-simultaneos 1` collects one portal after the other.
+
+**Load on the PNCP.** The PNCP does not depend on the portal, so it starts with the collection, one municipality at a time, with requests starting at least 2.5 s apart. The API sends no `Retry-After` and does not state its limit; measured on Dec 20, 2026: with 2 s between requests, 45 in a row with no HTTP 429; at about 1.5 s (the old 1-second pause plus the response time), 429 from the 8th request on. In a local run on Dec 20, 2026 with the old pause and three municipalities at a time, 220 of the 424 requests got a 429. A 429, a 5xx or a dropped connection gets up to six attempts in all, waiting 5 s and doubling up to 60 s; a query that still fails is recorded as a failure, never as zero purchases. The log and `pncp.json.gz` show the requests, the retries by reason and the seconds of each municipality.
 
 ## Third source: the PNCP
 

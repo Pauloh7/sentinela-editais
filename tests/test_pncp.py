@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import date
 
 import httpx
+import pytest
 
+from sentinela import pncp
 from sentinela.modelos import Edital
 from sentinela.pncp import Compra, compras_do_orgao, cruzar
+
+SEM_RITMO = pncp.Ritmo(0)
+"""Ritmo sem espera, para os testes com transporte falso."""
 
 
 def _edital(id_portal: int, licitacao: str, processo: str, modalidade: str = "Pregão Eletrônico") -> Edital:
@@ -109,7 +116,7 @@ def test_compras_do_orgao_trata_204_429_e_outro_orgao() -> None:
         return httpx.Response(204)
 
     with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
-        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), pausa=0, cliente=cliente)
+        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
     assert [c.numero for c in compras] == [(83, 2026)]
     assert compras[0].processo == (104, 2026)
     assert falhas == ["registro de outro órgão: b"]
@@ -117,11 +124,90 @@ def test_compras_do_orgao_trata_204_429_e_outro_orgao() -> None:
 
 
 def test_compras_do_orgao_registra_status_inesperado() -> None:
-    """Status diferente de 200, 204 e 429 vira falha, não lista vazia."""
-    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(500))) as cliente:
-        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), pausa=0, cliente=cliente)
+    """Status que não é 200, 204 nem passageiro vira falha na primeira tentativa, não lista vazia."""
+    chamadas: list[int] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        chamadas.append(1)
+        return httpx.Response(400)
+
+    with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
+        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
     assert compras == []
     assert len(falhas) == 20
+    assert len(chamadas) == 20
+
+
+@pytest.fixture
+def sem_espera(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Troca as esperas do PNCP por um registro, para os testes de repetição não dormirem.
+
+    Args:
+        monkeypatch: Fixture do pytest.
+
+    Returns:
+        As esperas pedidas, em segundos.
+    """
+    esperas: list[float] = []
+    monkeypatch.setattr(pncp.time, "sleep", esperas.append)
+    return esperas
+
+
+@pytest.mark.parametrize("falha", [503, 502, httpx.ConnectError("recusada"), httpx.ReadTimeout("lenta")])
+def test_5xx_e_queda_de_conexao_sao_repetidos(falha: int | httpx.HTTPError, sem_espera: list[float]) -> None:
+    """503 e queda de conexão na primeira tentativa: a segunda dá certo, sem falha, e a medição conta a repetição."""
+    chamadas: list[int] = []
+
+    def responder(pedido: httpx.Request) -> httpx.Response:
+        modalidade = int(pedido.url.params["codigoModalidadeContratacao"])
+        chamadas.append(modalidade)
+        if modalidade == 6 and chamadas.count(6) == 1:
+            if isinstance(falha, int):
+                return httpx.Response(falha)
+            raise falha
+        return httpx.Response(204)
+
+    medicao = pncp.Medicao()
+    with httpx.Client(transport=httpx.MockTransport(responder)) as cliente:
+        registros, falhas = pncp.registros_do_orgao(
+            "1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente, medicao=medicao
+        )
+    assert (registros, falhas) == ([], [])
+    assert chamadas.count(6) == 2
+    motivo = str(falha) if isinstance(falha, int) else type(falha).__name__
+    assert medicao.repeticoes == {motivo: 1}
+    assert medicao.pedidos == 21
+    assert pncp.ESPERA_MINIMA in sem_espera
+
+
+def test_503_em_todas_as_tentativas_e_falha(sem_espera: list[float]) -> None:
+    """Se o 503 não passa, cada modalidade gasta as tentativas e vira falha; nenhuma vira "sem resultado"."""
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as cliente:
+        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
+    assert compras == []
+    assert falhas == [f"modalidade {m}, página 1: HTTP 503" for m in range(1, 21)]
+    assert len(sem_espera) == 20 * (pncp.TENTATIVAS - 1)
+    assert max(sem_espera) <= pncp.ESPERA_MAXIMA
+
+
+def test_queda_de_conexao_em_todas_as_tentativas_e_falha(sem_espera: list[float]) -> None:
+    """Conexão que cai em todas as tentativas vira falha da modalidade."""
+    def cair(pedido: httpx.Request) -> httpx.Response:
+        raise httpx.RemoteProtocolError("fechada sem resposta")
+
+    with httpx.Client(transport=httpx.MockTransport(cair)) as cliente:
+        _, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
+    assert len(falhas) == 20
+    assert all("fechada sem resposta" in falha for falha in falhas)
+
+
+def test_json_ilegivel_e_falha() -> None:
+    """Resposta 200 que não é JSON vira falha da modalidade, sem derrubar a consulta do órgão."""
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"<html>"))) as cliente:
+        compras, falhas = compras_do_orgao("1", date(2026, 12, 1), date(2026, 12, 18), ritmo=SEM_RITMO, cliente=cliente)
+    assert compras == []
+    assert len(falhas) == 20
+    assert all("JSON ilegível" in falha for falha in falhas)
 
 
 def _compra_sem_ano(numero: tuple[int, int], processo: str, modalidade: str) -> Compra:
@@ -186,3 +272,23 @@ def test_processo_sem_ano_diferente_de_tudo_e_ausente() -> None:
     resultado = cruzar([_edital(1, "215/2026", "300/2026")], [compra], ("a", "b"))
     assert resultado.casadas_aproximadas == []
     assert len(resultado.ausentes) == 1
+
+
+def test_ritmo_espaca_pedidos_de_varias_linhas_de_execucao() -> None:
+    """Quatro linhas de execução pedindo juntas começam uma a uma, com o intervalo entre elas."""
+    ritmo = pncp.Ritmo(0.1)
+    inicios: list[float] = []
+    trava = threading.Lock()
+
+    def pedir() -> None:
+        ritmo.esperar()
+        with trava:
+            inicios.append(time.monotonic())
+
+    linhas = [threading.Thread(target=pedir) for _ in range(4)]
+    for linha in linhas:
+        linha.start()
+    for linha in linhas:
+        linha.join()
+    inicios.sort()
+    assert all(b - a >= 0.09 for a, b in zip(inicios, inicios[1:]))

@@ -4,15 +4,25 @@ Raspador de editais de licitação de portais municipais que só diz "deu certo"
 
 *Read in English: [README.md](README.md).*
 
+**No ar, atualizado todo dia:** [painel](https://pauloh7.github.io/sentinela-editais/) (novidades desde a última coleta e saúde de cada cidade) · [todos os editais](https://pauloh7.github.io/sentinela-editais/editais.html), com filtros · [CSV](https://pauloh7.github.io/sentinela-editais/editais.csv).
+
+<p>
+<img src="docs/painel.png" width="49%" alt="Painel: novidades de cada cidade desde a última coleta aprovada, depois o veredito, os totais e o cruzamento com o PNCP de cada cidade">
+<img src="docs/lista.png" width="49%" alt="Lista de todos os editais, do mais recente ao mais antigo, com busca e filtros por cidade, modalidade e situação">
+</p>
+
+*Painel e lista de editais da execução de 20/12/2026 às 08h22 (horário de Brasília), gerados numa máquina local com o código deste repositório.*
+
 Quase todo raspador falha em silêncio: o site muda uma classe CSS, a paginação ou o texto de uma mensagem, e o código continua rodando, só que devolve menos dados, ou nada. Este projeto coleta os editais de prefeituras que usam o mesmo portal (Instar Tecnologia) e confere cada execução por três caminhos independentes: a listagem em HTML, o CSV que o próprio portal exporta e o PNCP (Portal Nacional de Contratações Públicas).
 
 ## Como funciona
 
 ```
-python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python -m sentinela.executar coletar cidades.yaml data       # todas as cidades
 .venv/Scripts/python -m sentinela.executar coletar cidades.yaml data --cidade Andradina --sem-pncp
 .venv/Scripts/python -m sentinela.executar reverificar data/execucoes/<data-hora> data   # regras atuais, sem rede
+.venv/Scripts/python -m sentinela.executar lista cidades.yaml data site    # todos os editais (site/editais.html e .csv)
 .venv/Scripts/python -m sentinela.executar orgaos 3502101                  # CNPJs de um município no PNCP
 .venv/Scripts/python -m pytest
 ```
@@ -25,14 +35,17 @@ Cada execução grava em `data/execucoes/<data-hora>/`:
 
 O painel da última execução também fica em `data/painel.html`.
 
+**Novidades.** Cada cidade é comparada, pelo id do edital no portal, com a sua última coleta aprovada: o painel abre com os editais novos (com link para a página do edital), os alterados (campo, antes e depois) e os removidos do portal, e conta à parte os que só mudaram a data de atualização. Essa base fica em `data/editais.jsonl` e `data/editais_base.json` (cidade → execução de origem). Só coleta com veredito `ok` ou `vazio_confirmado` é comparada e vira a nova base da cidade: uma coleta com `erro` ou `suspeito` pode ter lido só parte da listagem, e cada edital que faltasse sairia como removido. Nesse caso a cidade aparece como "não comparado", com o motivo, e mantém a base anterior.
+
 ## Coleta agendada
 
-O [`.github/workflows/coleta.yml`](.github/workflows/coleta.yml) roda a coleta completa todo dia às 06h (horário de Brasília) no GitHub Actions:
+O [`.github/workflows/coleta.yml`](.github/workflows/coleta.yml) roda a coleta completa todo dia às 06h17 (horário de Brasília) no GitHub Actions, fora do início da hora, quando o GitHub mais atrasa os agendamentos:
 
-- o painel da última execução fica publicado em **https://pauloh7.github.io/sentinela-editais/**;
-- o `resultado.json` e o painel de cada execução vão para o branch [`dados`](https://github.com/Pauloh7/sentinela-editais/tree/dados), de onde a execução seguinte lê a estrutura e os totais anteriores;
+- o painel da última execução fica publicado em **https://pauloh7.github.io/sentinela-editais/**, junto com a [`editais.html`](https://pauloh7.github.io/sentinela-editais/editais.html): todos os editais da última coleta aprovada de cada cidade, do mais recente ao mais antigo, com filtro por cidade, modalidade, situação e palavras do número ou do objeto, e o [`editais.csv`](https://pauloh7.github.io/sentinela-editais/editais.csv) com os mesmos editais e o objeto inteiro;
+- o `resultado.json` e o painel de cada execução vão para o branch [`dados`](https://github.com/Pauloh7/sentinela-editais/tree/dados), de onde a execução seguinte lê a estrutura e os totais anteriores, junto com a base das novidades (`editais.jsonl` e `editais_base.json`, só a versão atual; o histórico fica no git);
 - as respostas brutas e o `editais.jsonl` ficam como artefato da execução no Actions por 90 dias;
-- a execução fica vermelha quando alguma cidade termina `erro` ou `suspeito`, e o GitHub avisa o dono do repositório; falha do PNCP é só aviso, porque o PNCP não entra no veredito.
+- a execução fica vermelha quando alguma cidade termina `erro` ou `suspeito`, e o GitHub avisa o dono do repositório; falha do PNCP é só aviso, porque o PNCP não entra no veredito, até falhar na mesma cidade em 3 execuções seguidas, quando também deixa a execução vermelha;
+- a página de resumo da execução no GitHub Actions traz uma tabela com o veredito, os totais, o status e o custo do PNCP (pedidos, repetições, segundos) e as novidades de cada cidade.
 
 Antes de agendar, uma sonda em 19/12/2026 conferiu que uma máquina do GitHub (nos Estados Unidos) recebe as mesmas respostas que uma máquina no Brasil: robots.txt, primeira página da listagem e CSV dos 11 portais.
 
@@ -82,7 +95,9 @@ Por isso as 11 colunas da direita são lidas pela posição a partir do fim, o r
 
 **robots.txt.** A coleta lê o robots.txt de cada portal antes de começar e respeita o `Crawl-delay`. As páginas da listagem ficam em `/portal/editais/`; o que os portais bloqueiam é `/editais/`, onde estão os arquivos dos editais, que o raspador não baixa.
 
-**Carga nos portais.** Até quatro portais são coletados ao mesmo tempo, nunca dois no mesmo servidor. Dentro de um portal há uma única sessão e uma requisição por vez, com 2 segundos de pausa entre elas (ou o `Crawl-delay`, se for maior), então nenhum servidor recebe mais tráfego do que numa coleta em sequência. O PNCP é consultado um município por vez. `--portais-simultaneos 1` coleta um portal depois do outro.
+**Carga nos portais.** Até quatro portais são coletados ao mesmo tempo, nunca dois no mesmo servidor: portais com o mesmo nome (com ou sem `www.`) ou o mesmo IP são coletados um depois do outro, porque domínios diferentes da Instar respondem do mesmo IP (em 20/12/2026, Candeias, Itapuí e Inocência em 177.70.14.19). Dentro de um portal há uma única sessão e uma requisição por vez, com 2 segundos de pausa entre elas (ou o `Crawl-delay`, se for maior), então nenhum servidor recebe mais tráfego do que numa coleta em sequência. `--portais-simultaneos 1` coleta um portal depois do outro.
+
+**Carga no PNCP.** O PNCP não depende do portal, então começa junto com a coleta, um município por vez, com pelo menos 2,5 s entre o início de dois pedidos. A API não manda `Retry-After` nem informa o limite; medido em 20/12/2026: com 2 s entre os pedidos, 45 seguidos sem HTTP 429; com cerca de 1,5 s (a pausa antiga de 1 s mais a resposta), 429 a partir do 8º pedido. Numa coleta local de 20/12/2026 com a pausa antiga e três municípios ao mesmo tempo, 220 dos 424 pedidos levaram 429. 429, 5xx e queda de conexão têm até seis tentativas no total, esperando 5 s e dobrando até 60 s; a consulta que ainda falha fica como falha, nunca como zero compras. O log e o `pncp.json.gz` mostram os pedidos, as repetições por motivo e os segundos de cada município.
 
 ## Terceira fonte: o PNCP
 
