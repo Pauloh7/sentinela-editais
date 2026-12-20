@@ -27,8 +27,15 @@ ROTULOS_CONHECIDOS: frozenset[str] = frozenset(
         "Realização",
         "Modalidade",
         "Situação",
+        "Valor Estimado",
+        "Valor Homologado",
     }
 )
+"""Rótulos vistos nas listagens.
+
+Os dois de valor aparecem em parte dos portais (14 das 99 candidatas testadas em
+20/12/2026); quando aparecem, são comparados com as colunas do CSV.
+"""
 
 CABECALHO_CSV: tuple[str, ...] = (
     "Título",

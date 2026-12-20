@@ -173,6 +173,9 @@ def _chave_texto(texto: str) -> str:
 def _diferencas(edital: Edital, linha: LinhaCsv) -> list[str]:
     """Lista os campos em que a linha do CSV não bate com o item da página.
 
+    Os valores estimado e homologado só entram na comparação quando a página
+    mostra o rótulo; nos portais que não mostram, eles existem só no CSV.
+
     Args:
         edital: Item da página.
         linha: Linha do CSV na mesma posição.
@@ -193,6 +196,12 @@ def _diferencas(edital: Edital, linha: LinhaCsv) -> list[str]:
         "modalidade": (edital.campos.get("Modalidade", ""), linha.modalidade),
         "situação": (edital.situacao or "", linha.situacao),
     }
+    for rotulo, do_csv in (
+        ("Valor Estimado", linha.valor_estimado),
+        ("Valor Homologado", linha.valor_homologado),
+    ):
+        if rotulo in edital.campos:
+            pares[rotulo.lower()] = (edital.campos[rotulo], do_csv)
     return [nome for nome, (da_pagina, do_csv) in pares.items() if da_pagina != do_csv]
 
 

@@ -21,10 +21,12 @@ SITUACOES_CONHECIDAS: frozenset[str] = frozenset(
         "Concluído",
         "Deserta",
         "Em Andamento",
+        "Encerrada",
         "Em Julgamento",
         "Fracassada",
         "Homologado",
         "Ratificada",
+        "Redesignado",
         "Retificado",
         "Revogado",
         "Suspenso",
@@ -34,7 +36,9 @@ SITUACOES_CONHECIDAS: frozenset[str] = frozenset(
 
 Andradina deu as primeiras onze; Cancelada, Retificado, Adiado e Ratificada
 apareceram na rodada das 11 cidades de 19/12/2026 (Alto Alegre, Arapeí, Candeias,
-Costa Rica, Itapuí e Januária) e só entraram depois de vistas.
+Costa Rica, Itapuí e Januária) e só entraram depois de vistas. Redesignado
+(Carmo do Rio Claro, Itaúna, Parisi) e Encerrada (Santa Ernestina) apareceram
+no teste das candidatas de 20/12/2026.
 """
 
 SITUACAO_NAO_INFORMADA = "-"
