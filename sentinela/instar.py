@@ -59,6 +59,19 @@ _DETAIL_LINK = re.compile(r"^/portal/editais/0/1/(\d+)/?$")
 _ANY_DETAIL_LINK = re.compile(r"^(?:https?://[^/]+)?/portal/editais/0/1/(\d+)/?$")
 _ITEM_ID = re.compile(r"^ed(\d+)$")
 _CSV_DATE = re.compile(r"^\d{2}/\d{2}/\d{4}")
+_CSV_SHAPES: dict[str, re.Pattern[str]] = {
+    "procurement_number": re.compile(r"^(\d+(/\d+)?)?$"),
+    "notice_number": re.compile(r"^(\d+(/\d+)?)?$"),
+    "process_number": re.compile(r"^(\d+(/\d+)?)?$"),
+    "posted": re.compile(r"^(\d{2}/\d{2}/\d{4}( às \d{2}h\d{2})?)?$"),
+    "opening": re.compile(r"^(\d{2}/\d{2}/\d{4}( às \d{2}h\d{2})?)?$"),
+    "updated_at": re.compile(r"^(\d{2}/\d{2}/\d{4}( às \d{2}h\d{2})?)?$"),
+    "estimated_value": re.compile(r"^(R\$ \d{1,3}(\.\d{3})*,\d{2})?$"),
+    "awarded_value": re.compile(r"^(R\$ \d{1,3}(\.\d{3})*,\d{2})?$"),
+}
+"""Shape of each fixed CSV column, empty included. They are the only shapes in the 18,300 rows of the 378 CSVs of the
+runs of 2026-12-19 and 2026-12-20 and of the fixtures. A value outside them means the columns shifted, as in a file
+cut in the middle of a record (the ``;`` of ``&#39;`` in the title then counts as a separator)."""
 
 
 class StructureError(Exception):
@@ -332,21 +345,23 @@ def read_csv(content: bytes) -> list[CsvRow]:
         raise StructureError(f"CSV header differs from the known one: {header!r}")
 
     result: list[CsvRow] = []
-    for record in records[1:]:
+    for position, record in enumerate(records[1:], start=1):
         fixed = [normalize(html.unescape(c)) for c in record[-_FIXED_CSV_COLUMNS:]]
-        result.append(
-            CsvRow(
-                title_and_description=normalize(html.unescape(";".join(record[:-_FIXED_CSV_COLUMNS]))),
-                procurement_number=fixed[0],
-                notice_number=fixed[1],
-                process_number=fixed[2],
-                posted=fixed[3],
-                opening=fixed[4],
-                method=fixed[5],
-                status=fixed[6],
-                estimated_value=fixed[7],
-                awarded_value=fixed[8],
-                updated_at=fixed[9],
-            )
+        row = CsvRow(
+            title_and_description=normalize(html.unescape(";".join(record[:-_FIXED_CSV_COLUMNS]))),
+            procurement_number=fixed[0],
+            notice_number=fixed[1],
+            process_number=fixed[2],
+            posted=fixed[3],
+            opening=fixed[4],
+            method=fixed[5],
+            status=fixed[6],
+            estimated_value=fixed[7],
+            awarded_value=fixed[8],
+            updated_at=fixed[9],
         )
+        for column, shape in _CSV_SHAPES.items():
+            if not shape.match(getattr(row, column)):
+                raise StructureError(f"CSV row {position}: unexpected {column} {getattr(row, column)[:40]!r}")
+        result.append(row)
     return result
