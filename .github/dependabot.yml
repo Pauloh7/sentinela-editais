@@ -1,0 +1,18 @@
+# Pull requests with new versions of the pinned dependencies, once a month and grouped,
+# so each update goes through the CI (flake8, pytest) before being merged.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
