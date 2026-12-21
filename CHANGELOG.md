@@ -2,6 +2,12 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/). The command line, the files a run writes (`result.json`, `notices.jsonl`, the baselines) and their [JSON Schemas](sentinela/schemas/) are the public interface.
 
+## [Unreleased]
+
+### Changed
+
+- The panel gives one line, which opens, to all the cities with no change, instead of one line each.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
@@ -40,5 +46,6 @@ The first version: Instar portals, verified by the HTML listing, the CSV of each
 - Up to four portals at a time, never two on the same server; robots.txt and a pause between requests.
 - `candidates` to find and test new cities from Querido Diário.
 
+[Unreleased]: https://github.com/Pauloh7/sentinela-editais/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/Pauloh7/sentinela-editais/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Pauloh7/sentinela-editais/releases/tag/v0.1.0
