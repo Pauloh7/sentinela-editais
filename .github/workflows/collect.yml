@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: write
+      issues: write
       pages: write
       id-token: write
     environment:
@@ -52,6 +53,7 @@ jobs:
           retention-days: 90
 
       - name: Save the result to the dados branch
+        id: save
         working-directory: data
         run: |
           git config user.name "github-actions[bot]"
@@ -61,6 +63,7 @@ jobs:
           git push
 
       - name: Panel page
+        id: panel
         run: |
           mkdir -p site
           cp data/panel.html site/index.html
@@ -88,6 +91,22 @@ jobs:
         run: |
           echo "::error::the typed dataset was not exported; see the step Typed dataset"
           exit 1
+
+      # One issue per city that needs someone, closed by the run that proves it again. Every outcome is passed, so a
+      # run that stops before writing its result also has an issue.
+      - name: Issues of the failures
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python scripts/failure_issues.py "${{ steps.collect.outputs.folder || 'missing/' }}result.json"
+          --link "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          --assignee "${{ github.repository_owner }}"
+          --step "Collect=${{ steps.collect.outcome }}"
+          --step "Save the result=${{ steps.save.outcome }}"
+          --step "Panel page=${{ steps.panel.outcome }}"
+          --step "Typed dataset=${{ steps.dataset.outcome }}"
+          --step "Publish the site=${{ steps.deploy.outcome }}"
 
       - name: Cost of the latest runs
         if: always() && steps.collect.outputs.folder != ''

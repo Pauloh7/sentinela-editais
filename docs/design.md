@@ -47,6 +47,7 @@ flowchart LR
 | `changes` | What changed since the last approved collection of each city. |
 | `runner` | Orchestration: threads, order of output, metrics of the run, `reverify`. |
 | `panel`, `listing`, `feed` | Static outputs. |
+| `alerts` | Which failures need someone, and what to do with the issue of each one. |
 
 ## One run
 
@@ -55,7 +56,7 @@ flowchart LR
 3. Every response goes to disk before it is parsed. The parser describes the page; the verification decides.
 4. Cities are verified and written in the order of `cities.yaml`, whatever order they finished in, so two runs of the same data give the same files.
 5. A city that ends `ok` or `confirmed_empty` becomes its own baseline for the next run; any other keeps the previous one.
-6. On GitHub Actions the run commits `result.json`, the baselines and the PNCP cache to the `dados` branch, publishes the panel, and turns red when a city ends `error` or `suspicious`.
+6. On GitHub Actions the run commits `result.json`, the baselines and the PNCP cache to the `dados` branch, publishes the panel, and turns red when a city ends `error` or `suspicious`. Each of those cities has a GitHub issue, opened by the first run that fails and closed by the one that proves the city again.
 
 ## Decisions
 
@@ -113,6 +114,12 @@ The second vendor came in as a module pair (parser and rules) and an entry in `p
 
 The panel, the notice list, the CSV and the Atom feed are files on GitHub Pages, rebuilt by each run. Nothing to keep running, nothing to attack, and the feed lets anyone follow a city without an account.
 
+### Failures as issues
+
+A red run says that something failed; an issue says what, since when, and whether it is over. One per city, so a failure that lasts a week is one issue and not seven notifications. The same rule as the verdicts applies to closing it: a city missing from a run, or a run without a result, proves nothing and leaves the issue open. `alerts` only decides, from the result and the open issues, and a small script applies the decisions with `gh`, so the rules are tested without GitHub.
+
+*Cost:* the run has write access to the issues, and a run stopped by GitHub before its steps start leaves no issue, only the red run or none at all.
+
 ## Failure modes
 
 | What happens | Result |
@@ -123,9 +130,10 @@ The panel, the notice list, the CSV and the Atom feed are files on GitHub Pages,
 | HTTP error, redirect, wrong content type, robots.txt forbids | `error`, no retry |
 | The export disagrees with the listing, item by item | `error` |
 | The total drops by more than half (from 20 or more) | `suspicious` |
-| The PNCP fails or is slow | the city's PNCP column shows the failure; the verdict does not change; red after 3 runs in a row |
+| The PNCP fails or is slow | the city's PNCP column shows the failure; the verdict does not change; red, with an issue, after 3 runs in a row |
 | A bug in the PNCP refresh | each city gets a PNCP failure; the run goes on |
 | A bug in one city's collection | that city is `error`; the others go on |
+| The run stops before writing its result | an issue about the run, with the step that failed |
 | The baseline file of a city is missing | the run stops, instead of showing every notice as new |
 
 ## Scale
