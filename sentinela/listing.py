@@ -17,6 +17,7 @@ from typing import Any
 import yaml
 
 from sentinela.changes import read_baseline
+from sentinela.page import STYLE, navigation
 from sentinela.panel import notice_url
 
 LIST_FILE = "notices.html"
@@ -145,7 +146,8 @@ def build_list(cities_file: Path, data_dir: Path, destination: Path) -> Path:
     rows = [_row(e, hosts.get(city)) for city, listing in notices.items() for e in listing]
     data = json.dumps({"columns": COLUMNS, "notices": rows, "baseline": origin}, ensure_ascii=False)
     total = html.escape(f"{len(rows):,}")
-    page = TEMPLATE.replace("__TOTAL__", total).replace("__DATA__", data.replace("</", "<\\/"))
+    page = TEMPLATE.replace("__STYLE__", STYLE).replace("__NAV__", navigation(LIST_FILE))
+    page = page.replace("__TOTAL__", total).replace("__DATA__", data.replace("</", "<\\/"))
     destination.mkdir(parents=True, exist_ok=True)
     file_path = destination / LIST_FILE
     file_path.write_text(page, encoding="utf-8")
@@ -161,32 +163,47 @@ TEMPLATE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sentinela-editais: all notices</title>
-<style>
-body { font-family: system-ui, sans-serif; margin: 2rem; color: #222; }
-form { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
-input, select, button { font: inherit; padding: .3rem .5rem; }
-input[type=search] { flex: 1 1 18rem; }
-table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-th, td { border-bottom: 1px solid #ddd; padding: .4rem; vertical-align: top; text-align: left; }
+<style>__STYLE__
+.band { padding-bottom: 1.5rem; }
+form { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: .6rem; padding: 1rem 0 .75rem;
+  background: var(--bg); border-bottom: 1px solid var(--rule); }
+input, select, button { height: 2.75rem; padding: 0 .8rem; font: inherit; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--other); border-radius: .5rem; }
+input[type=search] { flex: 3 1 16rem; }
+select { flex: 1 1 10rem; max-width: 16rem; text-overflow: ellipsis; }
+button { cursor: pointer; padding-inline: 1.25rem; font-weight: 600; }
+button:hover { background: var(--panel); }
+#more { display: block; margin: 1.5rem auto; background: var(--band); border-color: var(--band); color: #fff; }
+[hidden], #more[hidden] { display: none; }
+#rows b, #rows span { display: block; }
+#rows span { color: var(--soft); font-size: .88rem; }
+.s { display: inline-block; padding: .1rem .6rem; border: 1px solid var(--rule); border-radius: 99px;
+  font-size: .85rem; font-style: normal; }
 td.d { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.note { color: #555; font-size: .85rem; }
+@media (min-width: 761px) { td:first-child { width: 17%; } td:nth-child(2) { width: 42%; } }
+@media (max-width: 760px) { form { position: static; } select { max-width: none; } }
 </style></head><body>
-<h1>sentinela-editais</h1>
-<p><a href="index.html">Collection panel</a> · __TOTAL__ notices from the last approved collection of each city ·
-<a href="notices.csv" download>Download CSV</a> (UTF-8, comma-separated).</p>
+<header class="band">
+__NAV__
+<h1>__TOTAL__ procurement notices</h1>
+<p>From the last approved collection of each city. The subject, the method and the status are as the
+city halls write them, in Portuguese.</p>
+</header>
+<main>
 <form id="filters" onsubmit="return false">
   <input type="search" id="search" placeholder="Search the number or the subject" aria-label="Search">
   <select id="city" aria-label="City"><option value="">All cities</option></select>
   <select id="method" aria-label="Procurement method"><option value="">All procurement methods</option></select>
   <select id="status" aria-label="Status"><option value="">All statuses</option></select>
+  <button id="clear" type="button">Clear</button>
 </form>
-<p id="count" class="note"></p>
+<p id="count" class="note" aria-live="polite"></p>
 <table>
-<thead><tr><th>City</th><th>Number</th><th>Procurement method</th><th>Status</th><th>Subject</th>
-<th>Posted</th><th>Opening</th></tr></thead>
+<thead><tr><th>Notice</th><th>Subject</th><th>City</th><th>Status</th><th>Posted</th><th>Opening</th></tr></thead>
 <tbody id="rows"></tbody></table>
-<p><button id="more" type="button">Show more</button></p>
-<p id="baseline" class="note"></p>
+<button id="more" type="button">Show more</button>
+<details class="note"><summary>Source collection of each city</summary><p id="baseline"></p></details>
+</main>
 <script type="application/json" id="data">__DATA__</script>
 <script>
 const DATA = JSON.parse(document.getElementById("data").textContent);
@@ -214,11 +231,35 @@ function formatDate(iso) {
   const [day, time] = iso.split(" ");
   return day + (time && time !== "00:00" ? ` ${time}` : "");
 }
-function addCell(row, text, className) {
+function addCell(row, text, className, label) {
   const td = row.insertCell();
   td.textContent = text ?? "—";
   if (className) td.className = className;
+  if (label) td.dataset.l = label;
   return td;
+}
+function addNotice(row, e) {
+  const td = addCell(row, "");
+  const number = document.createElement("b");
+  if (e[C.url]) {
+    const a = document.createElement("a");
+    a.href = e[C.url];
+    a.textContent = e[C.number] ?? "—";
+    number.append(a);
+  } else {
+    number.textContent = e[C.number] ?? "—";
+  }
+  const method = document.createElement("span");
+  method.textContent = e[C.method] ?? "";
+  td.append(number, method);
+}
+function addStatus(row, status) {
+  const td = addCell(row, status ? "" : null);
+  if (!status) return;
+  const chip = document.createElement("i");
+  chip.className = "s";
+  chip.textContent = status;
+  td.append(chip);
 }
 function render() {
   const words = normalize(document.getElementById("search").value).split(/\\s+/).filter(Boolean);
@@ -233,21 +274,12 @@ function render() {
   for (const i of matches.slice(0, visible)) {
     const e = DATA.notices[i];
     const row = body.insertRow();
-    addCell(row, e[C.city]);
-    const number = addCell(row, "");
-    if (e[C.url]) {
-      const a = document.createElement("a");
-      a.href = e[C.url];
-      a.textContent = e[C.number] ?? "—";
-      number.append(a);
-    } else {
-      number.textContent = e[C.number] ?? "—";
-    }
-    addCell(row, e[C.method]);
-    addCell(row, e[C.status]);
+    addNotice(row, e);
     addCell(row, e[C.subject]);
-    addCell(row, formatDate(e[C.posted]), "d");
-    addCell(row, formatDate(e[C.opening]), "d");
+    addCell(row, e[C.city]);
+    addStatus(row, e[C.status]);
+    addCell(row, formatDate(e[C.posted]), "d", "Posted");
+    addCell(row, formatDate(e[C.opening]), "d", "Opening");
   }
   const total = matches.length.toLocaleString("en-US");
   const shown = Math.min(visible, matches.length).toLocaleString("en-US");
@@ -258,10 +290,15 @@ for (const id of ["search", ...FILTERS]) {
   document.getElementById(id).addEventListener("input", () => { visible = STEP; render(); });
 }
 document.getElementById("more").addEventListener("click", () => { visible += STEP; render(); });
-document.getElementById("baseline").textContent = "Source collection of each city: " +
+document.getElementById("clear").addEventListener("click", () => {
+  document.getElementById("filters").reset();
+  visible = STEP;
+  render();
+});
+document.getElementById("baseline").textContent =
   Object.entries(DATA.baseline).map(([city, run]) => `${city} ${run}`).join("; ") + ".";
 render();
 </script>
 </body></html>
 """
-"""HTML of the notice list; ``__TOTAL__`` and ``__DATA__`` are replaced by the count and the embedded JSON."""
+"""HTML of the notice list; ``__STYLE__``, ``__NAV__``, ``__TOTAL__`` and ``__DATA__`` are replaced when it is built."""
