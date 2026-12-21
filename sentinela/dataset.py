@@ -19,7 +19,7 @@ import yaml
 
 from sentinela.changes import read_baseline
 from sentinela.models import TIMEZONE
-from sentinela.panel import notice_url
+from sentinela.portals import notice_url, portal_of
 
 PARQUET_FILE = "notices.parquet"
 SCHEMAS = Path(__file__).parent / "schemas"
@@ -112,12 +112,11 @@ def typed_row(notice: dict[str, Any], city: dict[str, Any], run: str) -> dict[st
         ValueError: If a date or amount is in an unknown format; the message names the city and the notice.
     """
     fields = notice.get("fields") or {}
-    portal = str(city.get("portal") or "instar")
     try:
         return {
             "city": notice["city"],
             "state": city.get("state"),
-            "portal": portal,
+            "portal": portal_of(city),
             "run": run,
             "portal_id": notice["portal_id"],
             "number": fields.get("Nº Licitação") or fields.get("Nº Edital"),
@@ -131,7 +130,7 @@ def typed_row(notice: dict[str, Any], city: dict[str, Any], run: str) -> dict[st
             "updated_on": portal_datetime(notice.get("updated_at")),
             "estimated_value": portal_money(notice.get("estimated_value")),
             "awarded_value": portal_money(notice.get("awarded_value")),
-            "url": notice_url(city["host"], notice["portal_id"], portal),
+            "url": notice_url(city, notice["portal_id"]),
         }
     except ValueError as error:
         raise ValueError(f"{notice['city']}, notice {notice['portal_id']}: {error}") from error

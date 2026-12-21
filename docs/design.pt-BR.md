@@ -39,11 +39,12 @@ flowchart LR
 
 | Módulo | Papel |
 |---|---|
-| `portals` | O software de portal de cada cidade (`portal:` no `cities.yaml`) e como ele é coletado, relido e verificado. |
+| `portals` | O software de portal de cada cidade (`portal:` no `cities.yaml`) e como ele é coletado, relido, verificado, casado com o PNCP e linkado. |
 | `collection` | HTTP: robots.txt, pausa, uma nova tentativa em conexão caída, respostas brutas guardadas comprimidas. |
 | `instar`, `assesi` | Leitores. Leem e descrevem a página (total, itens, links, rótulos); nunca a julgam. |
 | `verification`, `assesi_verification` | As regras que transformam o que foi lido em veredito e achados. |
-| `pncp`, `pncp_cache`, `pncp_store` | A terceira fonte: consultas, o cache incremental, o retrato de cada cidade e o cruzamento. |
+| `pncp`, `pncp_cache`, `pncp_store` | A terceira fonte: consultas, o cache incremental, e o retrato e o resumo de cada cidade. |
+| `pncp_match` | Como as compras do PNCP são casadas com os editais, sem rede. |
 | `changes` | O que mudou desde a última coleta aprovada de cada cidade. |
 | `runner` | Orquestração: threads, ordem de saída, métricas da coleta, `reverify`. |
 | `panel`, `listing`, `feed` | Saídas estáticas. |
@@ -108,7 +109,7 @@ A consulta por estado foi comparada com a consulta por CNPJ em dados reais antes
 
 ### Um registro de portais
 
-O segundo fornecedor entrou como um par de módulos (leitor e regras) e uma entrada em `portals.PORTALS`. A coleta, o `reverify`, o cache do PNCP, as mudanças, o painel e o feed não mudaram, fora o link para o edital e a chave que casa as compras do PNCP com os editais, já que cada portal numera os editais do seu jeito. Cada fornecedor tem as próprias regras em vez de um mínimo denominador comum: o que conta como prova depende do que o portal oferece.
+O segundo fornecedor entrou como um par de módulos (leitor e regras) e uma entrada em `portals.PORTALS`. A coleta, o `reverify`, o cache do PNCP, as mudanças, o painel e o feed não sabem qual fornecedor a cidade usa. A entrada também tem o endereço de um edital e a regra que casa as compras do PNCP com os editais, já que cada portal numera os editais do seu jeito. Cada fornecedor tem as próprias regras em vez de um mínimo denominador comum: o que conta como prova depende do que o portal oferece.
 
 ### Um site estático
 

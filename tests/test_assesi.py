@@ -17,13 +17,13 @@ from pathlib import Path
 import httpx
 import pytest
 
-from sentinela import assesi, pncp, pncp_store, portals, runner
+from sentinela import assesi, pncp, pncp_match, pncp_store, portals, runner
 from sentinela.assesi_verification import verify_assesi
 from sentinela.collection import Collection, collect_assesi, read_stored_assesi
 from sentinela.instar import StructureError
 from sentinela.listing import build_list
 from sentinela.models import CityResult, Notice, Verdict
-from sentinela.panel import pncp_status
+from sentinela.pncp_store import pncp_status
 
 FIXTURES = Path(__file__).parent / "fixtures" / "assesi"
 HOST = "https://www.tartarugalzinho.ap.gov.br"
@@ -328,8 +328,8 @@ def test_pncp_purchases_of_riachao_match_its_notices(tmp_path: Path) -> None:
     """
     pages, export = _riachao()
     notices = _collect(tmp_path, pages, export).notices
-    purchases, failures = pncp.purchases_from_records("01612770000158", json.loads(_fixture("riachao_pncp.json")))
-    result = pncp.cross_check_by_number(notices, purchases, ("2026-10-21", "2026-12-19"))
+    purchases, failures = pncp_match.purchases_from_records("01612770000158", json.loads(_fixture("riachao_pncp.json")))
+    result = pncp_match.cross_check_by_number(notices, purchases, ("2026-10-21", "2026-12-19"))
     by_id = {n.portal_id: n for n in notices}
     paired = {
         p.number_text: by_id[i].fields["Nº Processo"]
@@ -339,7 +339,7 @@ def test_pncp_purchases_of_riachao_match_its_notices(tmp_path: Path) -> None:
     }
     assert failures == [] and paired == {"30": "00030", "31": "00031", "14": "00014", "15": "00015"}
     assert (result.missing, result.keyless) == ([], [])
-    assert pncp.cross_check_purchases(notices, purchases, ("", "")).missing_competitive == 2
+    assert pncp_match.cross_check_purchases(notices, purchases, ("", "")).missing_competitive == 2
 
 
 def _notice(portal_id: int, method: str, process: str, year: str = "2026") -> Notice:
@@ -356,7 +356,7 @@ def _notice(portal_id: int, method: str, process: str, year: str = "2026") -> No
     )
 
 
-def _purchase(number: str, process: str, method: str) -> pncp.Purchase:
+def _purchase(number: str, process: str, method: str) -> pncp_match.Purchase:
     """A PNCP purchase as ``purchases_from_records`` builds it."""
     record = {
         "orgaoEntidade": {"cnpj": "1"},
@@ -366,7 +366,7 @@ def _purchase(number: str, process: str, method: str) -> pncp.Purchase:
         "processo": process,
         "modalidadeNome": method,
     }
-    return pncp.purchases_from_records("1", [record])[0][0]
+    return pncp_match.purchases_from_records("1", [record])[0][0]
 
 
 @pytest.mark.parametrize(
@@ -408,9 +408,9 @@ def _purchase(number: str, process: str, method: str) -> pncp.Purchase:
         (_purchase("642", "642.06.2026-44", "Dispensa"), [_notice(1, "DISPENSA", "642.06.2026-44")], "missing"),
     ],
 )
-def test_cross_check_by_number(purchase: pncp.Purchase, notices: list[Notice], expected: str) -> None:
+def test_cross_check_by_number(purchase: pncp_match.Purchase, notices: list[Notice], expected: str) -> None:
     """One notice of the same method family with the purchase's number/year, or no match."""
-    result = pncp.cross_check_by_number(notices, [purchase], ("", ""))
+    result = pncp_match.cross_check_by_number(notices, [purchase], ("", ""))
     outcome = (
         f"matched {result.matched[0][1]}"
         if result.matched

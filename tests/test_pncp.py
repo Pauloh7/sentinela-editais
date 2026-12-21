@@ -13,11 +13,25 @@ import pytest
 
 from sentinela import pncp
 from sentinela.models import Notice
-from sentinela.pncp import Purchase, agency_purchases, cross_check_purchases
+from sentinela.pncp_match import Purchase, cross_check_purchases, purchases_from_records
 from sentinela.subject import SUBJECT_LIMIT, SubjectIndex, notice_day, subject_words
 
 NO_PACER = pncp.Pacer(0)
 """Pacer without waiting, for the tests with a fake transport."""
+
+
+def _agency_purchases(client: httpx.Client) -> tuple[list[Purchase], list[str]]:
+    """Queries the purchases of agency ``1`` and converts them, as a run does.
+
+    Args:
+        client: Client with a fake transport.
+
+    Returns:
+        The purchases, and the failures of the query and of the conversion.
+    """
+    records, failures = pncp.agency_records("1", date(2026, 12, 1), date(2026, 12, 18), NO_PACER, client)
+    purchases, rejected = purchases_from_records("1", records)
+    return purchases, failures + rejected
 
 
 def _notice(portal_id: int, procurement: str, process: str, method: str = "Pregão Eletrônico") -> Notice:
@@ -120,9 +134,7 @@ def test_agency_purchases_handles_204_429_and_another_agency() -> None:
         return httpx.Response(204)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        purchases, failures = agency_purchases(
-            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
-        )
+        purchases, failures = _agency_purchases(client)
     assert [c.number for c in purchases] == [(83, 2026)]
     assert purchases[0].process == (104, 2026)
     assert purchases[0].system == "Compras.gov.br"
@@ -139,9 +151,7 @@ def test_agency_purchases_records_unexpected_status() -> None:
         return httpx.Response(400)
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        purchases, failures = agency_purchases(
-            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
-        )
+        purchases, failures = _agency_purchases(client)
     assert purchases == []
     assert len(failures) == 20
     assert len(calls) == 20
@@ -193,9 +203,7 @@ def test_5xx_and_connection_drop_are_retried(failure: int | httpx.HTTPError, no_
 def test_503_on_every_attempt_is_a_failure(no_wait: list[float]) -> None:
     """If the 503 does not clear, each method uses up its attempts and becomes a failure; none becomes "no results"."""
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(503))) as client:
-        purchases, failures = agency_purchases(
-            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
-        )
+        purchases, failures = _agency_purchases(client)
     assert purchases == []
     assert failures == [f"method {m}, page 1: HTTP 503" for m in range(1, 21)]
     assert len(no_wait) == 20 * (pncp.ATTEMPTS - 1)
@@ -209,7 +217,7 @@ def test_connection_drop_on_every_attempt_is_a_failure(no_wait: list[float]) -> 
         raise httpx.RemoteProtocolError("closed without a response")
 
     with httpx.Client(transport=httpx.MockTransport(drop)) as client:
-        _, failures = agency_purchases("1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client)
+        _, failures = _agency_purchases(client)
     assert len(failures) == 20
     assert all("closed without a response" in failure for failure in failures)
 
@@ -217,9 +225,7 @@ def test_connection_drop_on_every_attempt_is_a_failure(no_wait: list[float]) -> 
 def test_unreadable_json_is_a_failure() -> None:
     """A 200 response that is not JSON becomes a failure of the method, without bringing down the agency's query."""
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, content=b"<html>"))) as client:
-        purchases, failures = agency_purchases(
-            "1", date(2026, 12, 1), date(2026, 12, 18), pacer=NO_PACER, client=client
-        )
+        purchases, failures = _agency_purchases(client)
     assert purchases == []
     assert len(failures) == 20
     assert all("unreadable JSON" in failure for failure in failures)
@@ -329,7 +335,7 @@ def _record(number: str, process: str, day: str, subject: str, method: str = "Pr
         "objetoCompra": subject,
         "dataPublicacaoPncp": f"{day}T10:00:00",
     }
-    return pncp.purchases_from_records("1", [record])[0][0]
+    return purchases_from_records("1", [record])[0][0]
 
 
 @pytest.mark.parametrize(

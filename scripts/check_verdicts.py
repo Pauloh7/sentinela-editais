@@ -21,10 +21,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sentinela.alerts import PASSING, PNCP_FAILURE_LIMIT
+from sentinela.alerts import PNCP_FAILURE_LIMIT
 from sentinela.changes import summary as changes_summary
-from sentinela.panel import pncp_status
-from sentinela.pncp_store import cost_text
+from sentinela.models import APPROVED
+from sentinela.pncp_store import cost_text, pncp_status
 
 
 def _cell(value: Any) -> str:
@@ -88,7 +88,7 @@ def main(file_path: Path) -> None:
         name, verdict = city["city"], city["verdict"]
         status = pncp_status(city.get("pncp"), queried)
         print(f"{name}: {verdict}; PNCP: {status}")
-        if verdict not in PASSING:
+        if verdict not in APPROVED:
             uncertain += 1
             rules = sorted({f["rule"] for f in city["findings"] if f["severity"] != "ok"})
             print(f"::error title={name}::verdict {verdict} (rules: {', '.join(rules) or 'none'})")

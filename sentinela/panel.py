@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import html
-from collections import Counter
 from typing import Any
 
 from sentinela.changes import summary as changes_summary
+from sentinela.models import APPROVED
 from sentinela.page import STYLE, navigation, run_date
-from sentinela.pncp import COMPETITIVE_PREFIXES
+from sentinela.pncp_match import COMPETITIVE_PREFIXES
+from sentinela.pncp_store import cross_check_summary, pncp_status, source_systems
+from sentinela.portals import notice_url
 
 SEVERITY_LABEL = {"ok": "note", "suspicious": "suspicious", "error": "error"}
 """Word shown before each finding, by its severity."""
@@ -24,8 +26,6 @@ VERDICTS = {
 }
 """Class, mark and label of each verdict: the mark says it without the color."""
 
-APPROVED = ("ok", "confirmed_empty")
-"""Verdicts of a collection that passed every check."""
 
 STYLE_PANEL = """
 .strip { display: flex; gap: 3px; margin: 1.5rem 0 .5rem; }
@@ -87,114 +87,20 @@ def _number(pair: list[int] | None) -> str:
     return "—" if not pair else _cell(f"{pair[0]}/{pair[1]}")
 
 
-def _loose(matched: list[list[Any]]) -> list[tuple[int, str]]:
-    """Counts the purchases matched without the strong key, by pattern.
-
-    Args:
-        matched: Items ``[control_number, portal_id, pattern]``.
-
-    Returns:
-        (quantity, description) pairs, one per pattern present.
-    """
-    count = Counter(item[2] for item in matched)
-    return [(quantity, f"matched by a looser key ({pattern})") for pattern, quantity in sorted(count.items())]
-
-
-def cross_check_summary(cross_check: dict[str, Any]) -> list[str]:
-    """Describes each group of the cross-check with the PNCP; the numbers add up to the total of purchases.
-
-    Args:
-        cross_check: The ``pncp`` block of a city's result.
-
-    Returns:
-        Short phrases in the form ``group: quantity``, one per non-empty group, starting with the total.
-    """
-    missing = len(cross_check["missing"])
-    competitive = cross_check["missing_competitive"]
-    groups = [
-        (len(cross_check["matched"]), f"matched by {cross_check.get('key') or 'number and process'}"),
-        *_loose(cross_check.get("loosely_matched", [])),
-        (len(cross_check["process_only"]), "same process, another number on the portal"),
-        (len(cross_check["keyless"]), "no key to match"),
-        (competitive, "not found, competitive (pregão, concorrência…)"),
-        (missing - competitive, "not found, direct awards (dispensa, inexigibilidade…)"),
-    ]
-    return [f"purchases: {cross_check['purchases']}"] + [f"{text}: {quantity}" for quantity, text in groups if quantity]
-
-
-def source_systems(purchases: list[dict[str, Any]]) -> str:
-    """Counts the systems that sent the purchases to the PNCP, from most to least frequent.
-
-    When the competitive procurements are not on the portal, the source system tells where the city hall publishes
-    them.
-
-    Args:
-        purchases: Purchases of the result's ``pncp`` block.
-
-    Returns:
-        ``"System A (3), System B (1)"``; purchases without a system (older results) count as "not reported".
-    """
-    count = Counter(c.get("system") or "not reported" for c in purchases)
-    ranked = sorted(count.items(), key=lambda i: (-i[1], i[0]))
-    return ", ".join(f"{system} ({quantity})" for system, quantity in ranked)
-
-
-def pncp_status(cross_check: dict[str, Any] | None, queried: bool) -> str:
-    """Sums up in one line a city's cross-check with the PNCP.
-
-    One failed query is enough for the summary to say "failed": with any failure the purchase count is incomplete
-    and is not shown, so that zero purchases is never read as "the PNCP has nothing".
-
-    Args:
-        cross_check: The ``pncp`` block of the city's result, or ``None`` when the PNCP was not queried for it.
-        queried: Whether the run queried the PNCP (``False`` when the collection ran with ``--no-pncp``).
-
-    Returns:
-        The summary: not queried (and why), failed (with the number of queries) or the cross-check groups.
-    """
-    if not queried:
-        return "not queried (collected with --no-pncp)"
-    if cross_check is None:
-        return "not queried (no CNPJ)"
-    failures = len(cross_check["failures"])
-    if failures:
-        return f"failed ({failures} quer{'ies' if failures > 1 else 'y'})"
-    return "; ".join(cross_check_summary(cross_check))
-
-
-DETAIL_PATHS = {"instar": "/portal/editais/0/1/{id}/", "assesi": "/licitacaolista?id={id}"}
-"""Path of a notice's page on each portal, in the format of the listing's detail link."""
-
-
-def notice_url(host: str, portal_id: int, portal: str = "instar") -> str:
-    """Address of a notice's page on the portal.
-
-    Args:
-        host: Base URL of the portal.
-        portal_id: Notice id.
-        portal: Portal software (``portal`` in ``cities.yaml``).
-
-    Returns:
-        The URL, e.g. ``https://www.andradina.sp.gov.br/portal/editais/0/1/1692/``.
-    """
-    return host + DETAIL_PATHS[portal].format(id=portal_id)
-
-
-def _short_notice(host: str, notice: dict[str, Any], with_link: bool, portal: str = "instar") -> str:
+def _short_notice(city: dict[str, Any], notice: dict[str, Any], with_link: bool) -> str:
     """A notice of the changes in one line: procurement method and number (with link), status and subject.
 
     Args:
-        host: Base URL of the portal.
+        city: The city's block in ``result.json``.
         notice: Compact notice of the changes.
         with_link: Whether the number links to the notice's page (not for removed notices).
-        portal: Portal software of the city.
 
     Returns:
         The ``<li>`` item in HTML.
     """
     label = _cell(f"{notice.get('method') or 'Notice'} {notice.get('number') or notice['title']}")
     if with_link:
-        label = f"<a href='{_cell(notice_url(host, notice['portal_id'], portal))}'>{label}</a>"
+        label = f"<a href='{_cell(notice_url(city, notice['portal_id']))}'>{label}</a>"
     status = f" ({_cell(notice['status'])})" if notice.get("status") else ""
     return f"<li>{label}{status}: {_cell(notice.get('description') or notice.get('title'))}</li>"
 
@@ -234,14 +140,13 @@ def changes_section(run: dict[str, Any]) -> str:
         changes = city.get("changes")
         if changes is None:
             continue
-        host, portal = city["host"], city.get("portal", "instar")
         body = "".join(
             [
-                _list("New", [_short_notice(host, e, True, portal) for e in changes["new"]]),
+                _list("New", [_short_notice(city, e, True) for e in changes["new"]]),
                 _list(
                     "Changed",
                     [
-                        f"<li><a href='{_cell(notice_url(host, a['portal_id'], portal))}'>{_cell(a['title'])}</a>: "
+                        f"<li><a href='{_cell(notice_url(city, a['portal_id']))}'>{_cell(a['title'])}</a>: "
                         + "; ".join(
                             f"{_cell(m['field_name'])}: {_cell(m['before'])} → {_cell(m['after'])}"
                             for m in a["field_changes"]
@@ -250,7 +155,7 @@ def changes_section(run: dict[str, Any]) -> str:
                         for a in changes["changed"]
                     ],
                 ),
-                _list("Removed from the portal", [_short_notice(host, e, False) for e in changes["removed"]]),
+                _list("Removed from the portal", [_short_notice(city, e, False) for e in changes["removed"]]),
             ]
         )
         header = f"<b>{_cell(city['city'])}</b>: {_cell(changes_summary(changes))}"

@@ -22,6 +22,9 @@ class Verdict(StrEnum):
     ERROR = "error"
 
 
+APPROVED = frozenset({Verdict.OK, Verdict.CONFIRMED_EMPTY})
+"""Verdicts of a collection that passed every check."""
+
 SEVERITY: dict[Verdict, int] = {
     Verdict.OK: 0,
     Verdict.CONFIRMED_EMPTY: 1,

@@ -12,8 +12,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-PASSING = ("ok", "confirmed_empty")
-"""Verdicts that prove the collection of a city."""
+from sentinela.models import APPROVED
+
 PNCP_FAILURE_LIMIT = 3
 """Runs in a row with the PNCP failing on a city from which the failure needs someone."""
 RUN = "the run"
@@ -59,7 +59,7 @@ def city_problem(city: dict[str, Any]) -> Problem | None:
     """
     reasons: list[str] = []
     details: list[str] = []
-    if city["verdict"] not in PASSING:
+    if city["verdict"] not in APPROVED:
         findings = [f for f in city["findings"] if f["severity"] != "ok"]
         rules = ", ".join(sorted({f["rule"] for f in findings})) or "none"
         reasons.append(f"verdict {city['verdict']} (rules: {rules})")

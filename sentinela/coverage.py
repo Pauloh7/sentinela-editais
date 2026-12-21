@@ -11,7 +11,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from sentinela.pncp import COMPETITIVE_PREFIXES, method_family
+from sentinela.pncp_match import COMPETITIVE_PREFIXES, method_family
+from sentinela.portals import portal_of
 
 HEADER = ("city", "portal", "verdict", "notices", "PNCP purchases", "found", "no key", "not found", "competitive")
 """Columns of the per-city table; ``found`` adds the three ways of matching, ``competitive`` counts the purchases not
@@ -50,7 +51,7 @@ def city_rows(result: dict[str, Any]) -> list[list[Any]]:
             "competitive": competitive,
         }
         total.update(counts)
-        rows.append([city["city"], city.get("portal", "instar"), city["verdict"], *counts.values()])
+        rows.append([city["city"], portal_of(city), city["verdict"], *counts.values()])
     keys = ("notices", "purchases", "found", "keyless", "missing", "competitive")
     rows.append(["**total**", "", "", *(total[k] for k in keys)])
     return rows

@@ -28,7 +28,7 @@ from sentinela.changes import (
 from sentinela.collection import Collection
 from sentinela.models import TIMEZONE, Finding, Verdict
 from sentinela.panel import build_panel
-from sentinela.pncp import CrossCheck
+from sentinela.pncp_match import CrossCheck
 from sentinela.portals import PORTALS, portal_of
 from sentinela.servers import group_by_server
 from sentinela.text import slug

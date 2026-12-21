@@ -9,6 +9,7 @@ from __future__ import annotations
 import gzip
 import json
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, datetime
@@ -16,18 +17,11 @@ from pathlib import Path
 from typing import Any
 
 from sentinela.models import TIMEZONE, Notice
-from sentinela.panel import pncp_status
-from sentinela.pncp import (
-    CrossCheck,
-    Purchase,
-    Usage,
-    agency_records,
-    cross_check_purchases,
-    purchases_from_records,
-)
+from sentinela.pncp import Usage, agency_records
+from sentinela.pncp_match import CrossCheck, Purchase, cross_check_purchases, purchases_from_records
 
 Matcher = Callable[[list[Notice], list[Purchase], tuple[str, str]], CrossCheck]
-"""How a portal matches PNCP purchases to its notices (``pncp.cross_check_purchases`` for Instar)."""
+"""How a portal matches PNCP purchases to its notices (``pncp_match.cross_check_purchases`` for Instar)."""
 
 PNCP_FILE = "pncp.json.gz"
 """Name of the file with the PNCP records, inside the folder of the city in the run."""
@@ -202,3 +196,78 @@ def distinct_queries(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if block:
             seen.setdefault(str(block.get("scope", index)), block)
     return list(seen.values())
+
+
+def _loose(matched: list[list[Any]]) -> list[tuple[int, str]]:
+    """Counts the purchases matched without the strong key, by pattern.
+
+    Args:
+        matched: Items ``[control_number, portal_id, pattern]``.
+
+    Returns:
+        (quantity, description) pairs, one per pattern present.
+    """
+    count = Counter(item[2] for item in matched)
+    return [(quantity, f"matched by a looser key ({pattern})") for pattern, quantity in sorted(count.items())]
+
+
+def cross_check_summary(cross_check: dict[str, Any]) -> list[str]:
+    """Describes each group of the cross-check with the PNCP; the numbers add up to the total of purchases.
+
+    Args:
+        cross_check: The ``pncp`` block of a city's result.
+
+    Returns:
+        Short phrases in the form ``group: quantity``, one per non-empty group, starting with the total.
+    """
+    missing = len(cross_check["missing"])
+    competitive = cross_check["missing_competitive"]
+    groups = [
+        (len(cross_check["matched"]), f"matched by {cross_check.get('key') or 'number and process'}"),
+        *_loose(cross_check.get("loosely_matched", [])),
+        (len(cross_check["process_only"]), "same process, another number on the portal"),
+        (len(cross_check["keyless"]), "no key to match"),
+        (competitive, "not found, competitive (pregão, concorrência…)"),
+        (missing - competitive, "not found, direct awards (dispensa, inexigibilidade…)"),
+    ]
+    return [f"purchases: {cross_check['purchases']}"] + [f"{text}: {quantity}" for quantity, text in groups if quantity]
+
+
+def source_systems(purchases: list[dict[str, Any]]) -> str:
+    """Counts the systems that sent the purchases to the PNCP, from most to least frequent.
+
+    When the competitive procurements are not on the portal, the source system tells where the city hall publishes
+    them.
+
+    Args:
+        purchases: Purchases of the result's ``pncp`` block.
+
+    Returns:
+        ``"System A (3), System B (1)"``; purchases without a system (older results) count as "not reported".
+    """
+    count = Counter(c.get("system") or "not reported" for c in purchases)
+    ranked = sorted(count.items(), key=lambda i: (-i[1], i[0]))
+    return ", ".join(f"{system} ({quantity})" for system, quantity in ranked)
+
+
+def pncp_status(cross_check: dict[str, Any] | None, queried: bool) -> str:
+    """Sums up in one line a city's cross-check with the PNCP.
+
+    One failed query is enough for the summary to say "failed": with any failure the purchase count is incomplete
+    and is not shown, so that zero purchases is never read as "the PNCP has nothing".
+
+    Args:
+        cross_check: The ``pncp`` block of the city's result, or ``None`` when the PNCP was not queried for it.
+        queried: Whether the run queried the PNCP (``False`` when the collection ran with ``--no-pncp``).
+
+    Returns:
+        The summary: not queried (and why), failed (with the number of queries) or the cross-check groups.
+    """
+    if not queried:
+        return "not queried (collected with --no-pncp)"
+    if cross_check is None:
+        return "not queried (no CNPJ)"
+    failures = len(cross_check["failures"])
+    if failures:
+        return f"failed ({failures} quer{'ies' if failures > 1 else 'y'})"
+    return "; ".join(cross_check_summary(cross_check))
