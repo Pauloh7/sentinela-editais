@@ -14,6 +14,7 @@ import pytest
 from sentinela import pncp
 from sentinela.models import Notice
 from sentinela.pncp import Purchase, agency_purchases, cross_check_purchases
+from sentinela.subject import SUBJECT_LIMIT, SubjectIndex, notice_day, subject_words
 
 NO_PACER = pncp.Pacer(0)
 """Pacer without waiting, for the tests with a fake transport."""
@@ -307,3 +308,115 @@ def test_pacer_spaces_requests_from_several_threads() -> None:
         thread.join()
     starts.sort()
     assert all(b - a >= 0.09 for a, b in itertools.pairwise(starts))
+
+
+def _dated(portal_id: int, numbers: tuple[str, str, str], day: str, description: str, method: str) -> Notice:
+    """A notice with number, *edital*, process, posting date and description, as the subject pattern reads it."""
+    procurement, edital, process = numbers
+    fields = {"Nº Licitação": procurement, "Nº Edital": edital, "Nº Processo": process, "Modalidade": method}
+    return Notice(portal_id, "", description, {**fields, "Postagem": f"{day} às 08h00"}, "Aberto", None, False)
+
+
+def _record(number: str, process: str, day: str, subject: str, method: str = "Pregão - Eletrônico") -> Purchase:
+    """A purchase as ``purchases_from_records`` reads it from the PNCP."""
+    record = {
+        "orgaoEntidade": {"cnpj": "1"},
+        "numeroControlePNCP": f"1-1-{number}",
+        "numeroCompra": number,
+        "anoCompra": 2026,
+        "processo": process,
+        "modalidadeNome": method,
+        "objetoCompra": subject,
+        "dataPublicacaoPncp": f"{day}T10:00:00",
+    }
+    return pncp.purchases_from_records("1", [record])[0][0]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("87", (87, 2026)),
+        ("PCE 87", (87, 2026)),
+        ("139 | Processo 8271", (139, 2026)),
+        ("168-1", (168, 2026)),
+        ("008/2026", (8, 2026)),
+        ("045/26-R", (45, 2026)),
+        ("045/25", None),
+        ("12.003/2026-PERP", None),
+        ("", None),
+    ],
+)
+def test_forms_of_the_purchase_number(text: str, expected: tuple[int, int] | None) -> None:
+    """The forms seen on the PNCP on 2026-12-21; another year or another form has no number."""
+    assert _record(text, "", "2026-12-01", "subject").number == expected
+
+
+def test_swapped_numbers_with_the_year() -> None:
+    """Salinas: the PNCP has purchase 98, process 178/2026; the portal, *licitação* 178/2026, process 98/2026."""
+    purchase = _record("98", "178/2026", "2026-10-23", "Aquisição de equipamentos de informática")
+    result = cross_check_purchases([_notice(3462, "178/2026", "98/2026")], [purchase], ("a", "b"))
+    assert result.loosely_matched == [("1-1-98", 3462, "numbers swapped")]
+
+
+IEPE_LICENSE = "Contratação de empresa especializada para serviços consistentes no fornecimento da licença de uso"
+IEPE = [
+    _dated(637, ("28/2026", "15/2026", "28/2026"), "19/05/2026", "Futura aquisição de carnes", "Pregão Eletrônico"),
+    _dated(650, ("48/2026", "28/2026", "48/2026"), "30/09/2026", IEPE_LICENSE, "Pregão Eletrônico"),
+]
+"""Two notices of Iepê on 2026-12-21: purchase 28 of the PNCP is the second, whose ``Nº Edital`` is 28/2026."""
+
+
+def test_number_repeated_months_apart_does_not_match_another_subject() -> None:
+    """Iepê: purchase 28, process "28", has the numbers of a notice of May and the subject of one of September."""
+    result = cross_check_purchases(IEPE, [_record("28", "28", "2026-11-26", IEPE_LICENSE)], ("a", "b"))
+    assert result.loosely_matched == [("1-1-28", 650, "one number and the subject")]
+
+
+def test_one_number_without_the_subject_is_missing() -> None:
+    """The number in common alone proves nothing."""
+    purchase = _record("28", "28", "2026-11-26", "Reforma do ginásio de esportes")
+    result = cross_check_purchases(IEPE, [purchase], ("a", "b"))
+    assert (result.loosely_matched, len(result.missing)) == ([], 1)
+
+
+def test_the_subject_without_a_number_is_missing() -> None:
+    """The same subject with no number in common is left for a person to read (Valparaíso, purchase 33)."""
+    result = cross_check_purchases(IEPE, [_record("99", "100238/2026", "2026-11-26", IEPE_LICENSE)], ("a", "b"))
+    assert (result.loosely_matched, len(result.missing)) == ([], 1)
+
+
+def test_purchase_sent_months_late_matches_by_the_subject() -> None:
+    """Avanhandava sent to the PNCP in December purchases posted since January: the subject makes up for the date."""
+    subject = "Aquisição de uma van nova destinada ao setor de saúde"
+    notice = _dated(1239, ("5/2026", "", "31/2026"), "23/03/2026", subject, "Pregão Eletrônico")
+    result = cross_check_purchases([notice], [_record("5", "5", "2026-12-11", subject)], ("a", "b"))
+    assert result.loosely_matched == [("1-1-5", 1239, "process repeats the number")]
+
+
+def test_process_alone_months_apart_does_not_match_another_subject() -> None:
+    """Costa Rica: *dispensa* 201, process 69/2026 (tests), is not the hats of April, which had process 69/2026."""
+    notice = _dated(5029, ("18/2026", "", "69/2026"), "16/04/2026", "Aquisição de chapéus", "Dispensa de Licitação")
+    purchase = _record("201", "69/2026", "2026-10-22", "Aquisição de testes psicopedagógicos", "Dispensa")
+    result = cross_check_purchases([notice], [purchase], ("a", "b"))
+    assert (result.process_only, len(result.missing)) == ([], 1)
+
+
+def test_same_procurement_posted_twice_matches_the_first() -> None:
+    """Cachoeira do Sul posted *pregão* 139/2026, process 8271/2026, twice: it is one procurement."""
+    notices = [_notice(3506, "139/2026", "8271/2026"), _notice(3489, "139/2026", "8271/2026")]
+    result = cross_check_purchases(notices, [_record("139 | Processo 8271", "139", "2026-11-03", "x")], ("a", "b"))
+    assert result.loosely_matched == [("1-1-139 | Processo 8271", 3506, "process without the year")]
+
+
+def test_a_posting_that_is_not_a_date_is_no_date() -> None:
+    """An impossible or absent date leaves the notice without a day instead of stopping the cross-check."""
+    assert notice_day(_dated(1, ("1/2026", "", "1/2026"), "31/02/2026", "", "Pregão")) is None
+    assert notice_day(_notice(1, "1/2026", "1/2026")) is None
+
+
+def test_similarity_ignores_the_system_tag_and_the_cut_word() -> None:
+    """The tag of the sending system and a word cut at the limit are not part of the subject."""
+    assert subject_words("[Portal de Compras Públicas] - Aquisição de feno") == {"aquisicao", "feno"}
+    cut = ("feno " * 50)[: SUBJECT_LIMIT - 3] + "aqu"
+    assert subject_words(cut) == {"feno"}
+    assert SubjectIndex([]).similarity("a", IEPE[0]) == 0.0

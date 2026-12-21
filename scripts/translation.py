@@ -65,6 +65,7 @@ PNCP_PATTERNS: dict[str, str] = {
     "process without the year": "processo sem ano",
     "numbers swapped": "números trocados",
     "process repeats the number": "processo repete o número",
+    "one number and the subject": "um número e o objeto",
 }
 
 PNCP_GROUPS: dict[str, str] = {
@@ -81,7 +82,7 @@ PNCP_STATUSES: dict[str, str] = {
     "not queried (no CNPJ)": "não consultado (sem CNPJ)",
 }
 
-_LOOSE = re.compile(r"matched with process lacking the year \((?P<pattern>.+)\)")
+_LOOSE = re.compile(r"matched by a looser key \((?P<pattern>.+)\)")
 _FAILED = re.compile(r"failed \((?P<count>\d+) quer(?:y|ies)\)")
 
 
@@ -112,7 +113,7 @@ def pncp_group(text: str) -> str:
     label, _, count = text.rpartition(": ")
     loose = _LOOSE.fullmatch(label)
     if loose:
-        return f"achadas com processo sem ano ({PNCP_PATTERNS[loose['pattern']]}): {count}"
+        return f"achadas por chave mais fraca ({PNCP_PATTERNS[loose['pattern']]}): {count}"
     return f"{PNCP_GROUPS[label]}: {count}"
 
 

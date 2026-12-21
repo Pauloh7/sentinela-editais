@@ -49,7 +49,7 @@ def _number(pair: list[int] | None) -> str:
 
 
 def _loose(matched: list[list[Any]]) -> list[tuple[int, str]]:
-    """Counts the purchases matched with a process lacking the year, by pattern.
+    """Counts the purchases matched without the strong key, by pattern.
 
     Args:
         matched: Items ``[control_number, portal_id, pattern]``.
@@ -58,9 +58,7 @@ def _loose(matched: list[list[Any]]) -> list[tuple[int, str]]:
         (quantity, description) pairs, one per pattern present.
     """
     count = Counter(item[2] for item in matched)
-    return [
-        (quantity, f"matched with process lacking the year ({pattern})") for pattern, quantity in sorted(count.items())
-    ]
+    return [(quantity, f"matched by a looser key ({pattern})") for pattern, quantity in sorted(count.items())]
 
 
 def cross_check_summary(cross_check: dict[str, Any]) -> list[str]:
