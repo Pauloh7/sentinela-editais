@@ -112,7 +112,7 @@ def contract_findings(notices: list[Notice], examples: int = 3) -> list[Finding]
         Finding(
             severity=severity,
             rule="contract",
-            detail=f"{rule}: {len(ids)} notice(s), e.g. {['ed%d' % i for i in ids[:examples]]}",
+            detail=f"{rule}: {len(ids)} notice(s), e.g. {[f'ed{i}' for i in ids[:examples]]}",
         )
         for (severity, rule), ids in sorted(by_rule.items(), key=lambda pair: pair[0][1])
     ]

@@ -21,9 +21,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sentinela.cli import pncp_cost_text  # noqa: E402
-from sentinela.changes import summary as changes_summary  # noqa: E402
-from sentinela.panel import pncp_status  # noqa: E402
+from sentinela.changes import summary as changes_summary
+from sentinela.panel import pncp_status
+from sentinela.pncp_store import cost_text
 
 PASSING = ("ok", "confirmed_empty")
 PNCP_FAILURE_LIMIT = 3
@@ -63,11 +63,16 @@ def summary_table(run: dict[str, Any]) -> str:
         streak = city.get("pncp_failure_streak") or 0
         if streak > 1:
             pncp += f" ({streak} runs in a row)"
-        cost = pncp_cost_text(city.get("pncp_queries")) if city.get("pncp") is not None else None
+        cost = cost_text(city.get("pncp_queries")) if city.get("pncp") is not None else None
         changes = changes_summary(city["changes"]) if city.get("changes") else None
         cells = (
-            city["city"], city["verdict"], city.get("reported_total"), city.get("extracted_count"),
-            pncp, cost, changes,
+            city["city"],
+            city["verdict"],
+            city.get("reported_total"),
+            city.get("extracted_count"),
+            pncp,
+            cost,
+            changes,
         )
         lines.append("| " + " | ".join(_cell(c) for c in cells) + " |")
     return "\n".join(lines) + "\n"

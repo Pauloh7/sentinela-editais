@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pauloh7.github.io/sentinela-editais/schemas/notice.schema.json",
+  "title": "Notice",
+  "description": "One line of notices.jsonl: a notice as read from the listing of a city's portal. Values are kept as the portal shows them (dates as dd/mm/yyyy, money as text); notices.parquet has them typed.",
+  "type": "object",
+  "required": [
+    "city",
+    "portal_id",
+    "title",
+    "description",
+    "fields",
+    "status",
+    "updated_at",
+    "restricted",
+    "unknown_labels",
+    "estimated_value",
+    "awarded_value",
+    "csv_notice_number",
+    "confirmed_by_csv"
+  ],
+  "properties": {
+    "city": {
+      "type": "string",
+      "minLength": 1,
+      "description": "City name, as in cities.yaml."
+    },
+    "portal_id": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Id of the notice on the portal (detail link)."
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Subject of the notice."
+    },
+    "fields": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Each label of the listing and its value, exactly as read (labels in Portuguese)."
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Update date shown by the portal."
+    },
+    "restricted": {
+      "type": "boolean",
+      "description": "Instar: the notice is only visible after login."
+    },
+    "unknown_labels": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Labels the parser does not know; they make the city suspicious."
+    },
+    "estimated_value": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "awarded_value": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "csv_notice_number": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Instar: notice number in the CSV row at the same position."
+    },
+    "confirmed_by_csv": {
+      "type": "boolean",
+      "description": "Instar: the CSV row matched the item field by field."
+    }
+  },
+  "additionalProperties": false
+}

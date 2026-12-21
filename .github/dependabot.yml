@@ -1,5 +1,5 @@
 # Pull requests with new versions of the pinned dependencies, once a month and grouped,
-# so each update goes through the CI (flake8, pytest) before being merged.
+# so each update goes through the CI (ruff, mypy, pytest) before being merged.
 version: 2
 updates:
   - package-ecosystem: pip

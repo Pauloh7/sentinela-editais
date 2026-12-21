@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from sentinela.cli import _print_pncp
 from sentinela.panel import build_panel, pncp_status
+from sentinela.pncp_store import report_lines
 
 CERTIFICATE_FAILURE = (
     "method 1, page 1: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "
@@ -114,18 +114,17 @@ def test_collection_without_pncp_does_not_say_no_cnpj() -> None:
     assert "no CNPJ" not in build_panel(_run(None, queried=False))
 
 
-def test_command_line_shows_the_failure(capsys: pytest.CaptureFixture[str]) -> None:
-    """The terminal shows the status and the first failure, which used to appear only on the panel."""
-    _print_pncp(_cross_check(purchases=0, matched=0, failures=[CERTIFICATE_FAILURE] * 20), queried=True)
-    output = capsys.readouterr().out
+def test_command_line_shows_the_failure() -> None:
+    """The log shows the status and the first failure, which used to appear only on the panel."""
+    output = "\n".join(report_lines(_cross_check(purchases=0, matched=0, failures=[CERTIFICATE_FAILURE] * 20), True))
     assert "PNCP: failed (20 queries)" in output
     assert "CERTIFICATE_VERIFY_FAILED" in output
 
 
-def test_command_line_without_failure_shows_the_groups(capsys: pytest.CaptureFixture[str]) -> None:
-    """Without failures, the terminal shows the same summary as the panel, on one line."""
-    _print_pncp(_cross_check(purchases=3, matched=3, failures=[]), queried=True)
-    assert capsys.readouterr().out == "    PNCP: purchases: 3; matched by number and process: 3\n"
+def test_command_line_without_failure_shows_the_groups() -> None:
+    """Without failures, the log shows the same summary as the panel, on one line."""
+    lines = report_lines(_cross_check(purchases=3, matched=3, failures=[]), queried=True)
+    assert lines == ["    PNCP: purchases: 3; matched by number and process: 3"]
 
 
 def _missing(number: int, method: str, system: str | None) -> dict[str, Any]:
@@ -140,9 +139,13 @@ def _missing(number: int, method: str, system: str | None) -> dict[str, Any]:
         The purchase.
     """
     purchase: dict[str, Any] = {
-        "control_number": f"03342938000188-1-{number:06d}/2026", "number": [number, 2026],
-        "process": [number + 100, 2026], "method": method, "subject": "obra",
-        "published_on": "2026-11-03T10:09:37", "process_text": f"{number + 100}/2026",
+        "control_number": f"03342938000188-1-{number:06d}/2026",
+        "number": [number, 2026],
+        "process": [number + 100, 2026],
+        "method": method,
+        "subject": "obra",
+        "published_on": "2026-11-03T10:09:37",
+        "process_text": f"{number + 100}/2026",
     }
     if system is not None:
         purchase["system"] = system

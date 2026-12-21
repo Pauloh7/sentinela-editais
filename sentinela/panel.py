@@ -75,7 +75,7 @@ def cross_check_summary(cross_check: dict[str, Any]) -> list[str]:
     missing = len(cross_check["missing"])
     competitive = cross_check["missing_competitive"]
     groups = [
-        (len(cross_check["matched"]), "matched by number and process"),
+        (len(cross_check["matched"]), f"matched by {cross_check.get('key') or 'number and process'}"),
         *_loose(cross_check.get("loosely_matched", [])),
         (len(cross_check["process_only"]), "same process, another number on the portal"),
         (len(cross_check["keyless"]), "no key to match"),
@@ -125,33 +125,39 @@ def pncp_status(cross_check: dict[str, Any] | None, queried: bool) -> str:
     return "; ".join(cross_check_summary(cross_check))
 
 
-def notice_url(host: str, portal_id: int) -> str:
-    """Address of a notice's page on the Instar portal, in the format of the listing's detail link.
+DETAIL_PATHS = {"instar": "/portal/editais/0/1/{id}/", "assesi": "/licitacaolista?id={id}"}
+"""Path of a notice's page on each portal, in the format of the listing's detail link."""
+
+
+def notice_url(host: str, portal_id: int, portal: str = "instar") -> str:
+    """Address of a notice's page on the portal.
 
     Args:
         host: Base URL of the portal.
         portal_id: Notice id.
+        portal: Portal software (``portal`` in ``cities.yaml``).
 
     Returns:
         The URL, e.g. ``https://www.andradina.sp.gov.br/portal/editais/0/1/1692/``.
     """
-    return f"{host}/portal/editais/0/1/{portal_id}/"
+    return host + DETAIL_PATHS[portal].format(id=portal_id)
 
 
-def _short_notice(host: str, notice: dict[str, Any], with_link: bool) -> str:
+def _short_notice(host: str, notice: dict[str, Any], with_link: bool, portal: str = "instar") -> str:
     """A notice of the changes in one line: procurement method and number (with link), status and subject.
 
     Args:
         host: Base URL of the portal.
         notice: Compact notice of the changes.
         with_link: Whether the number links to the notice's page (not for removed notices).
+        portal: Portal software of the city.
 
     Returns:
         The ``<li>`` item in HTML.
     """
     label = _cell(f"{notice.get('method') or 'Notice'} {notice.get('number') or notice['title']}")
     if with_link:
-        label = f"<a href='{_cell(notice_url(host, notice['portal_id']))}'>{label}</a>"
+        label = f"<a href='{_cell(notice_url(host, notice['portal_id'], portal))}'>{label}</a>"
     status = f" ({_cell(notice['status'])})" if notice.get("status") else ""
     return f"<li>{label}{status}: {_cell(notice.get('description') or notice.get('title'))}</li>"
 
@@ -187,19 +193,25 @@ def changes_section(run: dict[str, Any]) -> str:
         changes = city.get("changes")
         if changes is None:
             continue
-        host = city["host"]
-        body = "".join([
-            _list("New", [_short_notice(host, e, True) for e in changes["new"]]),
-            _list("Changed", [
-                f"<li><a href='{_cell(notice_url(host, a['portal_id']))}'>{_cell(a['title'])}</a>: "
-                + "; ".join(
-                    f"{_cell(m['field_name'])}: {_cell(m['before'])} → {_cell(m['after'])}" for m in a["field_changes"]
-                )
-                + "</li>"
-                for a in changes["changed"]
-            ]),
-            _list("Removed from the portal", [_short_notice(host, e, False) for e in changes["removed"]]),
-        ])
+        host, portal = city["host"], city.get("portal", "instar")
+        body = "".join(
+            [
+                _list("New", [_short_notice(host, e, True, portal) for e in changes["new"]]),
+                _list(
+                    "Changed",
+                    [
+                        f"<li><a href='{_cell(notice_url(host, a['portal_id'], portal))}'>{_cell(a['title'])}</a>: "
+                        + "; ".join(
+                            f"{_cell(m['field_name'])}: {_cell(m['before'])} → {_cell(m['after'])}"
+                            for m in a["field_changes"]
+                        )
+                        + "</li>"
+                        for a in changes["changed"]
+                    ],
+                ),
+                _list("Removed from the portal", [_short_notice(host, e, False) for e in changes["removed"]]),
+            ]
+        )
         header = f"<b>{_cell(city['city'])}</b>: {_cell(changes_summary(changes))}"
         blocks.append(f"<details><summary>{header}</summary>{body}</details>" if body else f"<p>{header}</p>")
     if not blocks:
@@ -220,13 +232,12 @@ def build_panel(run: dict[str, Any], with_list: bool = False) -> str:
     """
     lines: list[str] = []
     links = (
-        " <a href='notices.html'>List of all notices</a> ·"
-        " <a href='feed.xml'>Subscribe to the changes (Atom)</a>."
-        if with_list else ""
+        " <a href='notices.html'>List of all notices</a> · <a href='feed.xml'>Subscribe to the changes (Atom)</a>."
+        if with_list
+        else ""
     )
     feed_link = (
-        "<link rel='alternate' type='application/atom+xml' title='Changes' href='feed.xml'>"
-        if with_list else ""
+        "<link rel='alternate' type='application/atom+xml' title='Changes' href='feed.xml'>" if with_list else ""
     )
     queried = run.get("pncp_window") is not None
     for city in run["cities"]:
@@ -264,7 +275,7 @@ def build_panel(run: dict[str, Any], with_list: bool = False) -> str:
         )
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>sentinela-editais: run {_cell(run['run'])}</title>{feed_link}
+<title>sentinela-editais: run {_cell(run["run"])}</title>{feed_link}
 <style>
 body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #222; }}
 table {{ border-collapse: collapse; width: 100%; }}
@@ -276,13 +287,13 @@ details {{ margin: .4rem 0; }}
 summary {{ cursor: pointer; }}
 </style></head><body>
 <h1>sentinela-editais</h1>
-<p>Run {_cell(run['run'])}. PNCP window: {_cell(run.get('pncp_window'))}.{links}</p>
+<p>Run {_cell(run["run"])}. PNCP window: {_cell(run.get("pncp_window"))}.{links}</p>
 {changes_section(run)}
 <table>
 <thead><tr><th>City</th><th>Verdict</th><th>Total on the portal</th><th>Extracted</th>
 <th>Pages</th><th>PNCP</th><th>Findings</th></tr></thead>
 <tbody>
-{''.join(lines)}
+{"".join(lines)}
 </tbody></table>
 </body></html>
 """

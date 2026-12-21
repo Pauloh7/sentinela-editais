@@ -24,8 +24,21 @@ LIST_FILE = "notices.html"
 CSV_FILE = "notices.csv"
 """Name of the CSV written next to the page."""
 CSV_COLUMNS = (
-    "city", "run", "portal_id", "number", "process", "method", "status", "title", "subject",
-    "posted", "opening", "updated_on", "estimated_value", "awarded_value", "url",
+    "city",
+    "run",
+    "portal_id",
+    "number",
+    "process",
+    "method",
+    "status",
+    "title",
+    "subject",
+    "posted",
+    "opening",
+    "updated_on",
+    "estimated_value",
+    "awarded_value",
+    "url",
 )
 """CSV columns: the subject goes in full, and the dates as the portal shows them."""
 PORTAL_DATE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})(?: às (\d{2})h(\d{2}))?$")
@@ -52,37 +65,37 @@ def iso_date(text: str | None) -> str | None:
     return f"{year}-{month}-{day} {hour or '00'}:{minute or '00'}"
 
 
-def _row(notice: dict[str, Any], host: str | None) -> list[Any]:
+def _row(notice: dict[str, Any], host: tuple[str, str] | None) -> list[Any]:
     """The fields of a notice in the order of ``COLUMNS``.
 
     Args:
         notice: Notice as saved in the baseline of the changes.
-        host: Base URL of the city's portal, or ``None`` if the city left the cities file.
+        host: Base URL and portal software of the city, or ``None`` if the city left the cities file.
 
     Returns:
         The row for the page's JSON.
     """
     fields = notice.get("fields") or {}
-    number = fields.get("Nº Licitação") or fields.get("Nº Edital") or notice.get("title")
+    number = fields.get("Nº Licitação") or fields.get("Nº Edital") or fields.get("Nº Processo") or notice.get("title")
     return [
         notice["city"],
         number,
         fields.get("Modalidade"),
         notice.get("status"),
         (notice.get("description") or notice.get("title") or "")[:SUBJECT_LENGTH],
-        iso_date(fields.get("Postagem")),
-        iso_date(fields.get("Realização")),
+        iso_date(fields.get("Postagem") or fields.get("Publicação")),
+        iso_date(fields.get("Realização") or fields.get("Abertura")),
         iso_date(notice.get("updated_at")),
-        notice_url(host, notice["portal_id"]) if host else None,
+        notice_url(host[0], notice["portal_id"], host[1]) if host else None,
     ]
 
 
-def _csv_row(notice: dict[str, Any], host: str | None, run: str) -> list[Any]:
+def _csv_row(notice: dict[str, Any], host: tuple[str, str] | None, run: str) -> list[Any]:
     """The fields of a notice in the order of ``CSV_COLUMNS``.
 
     Args:
         notice: Notice as saved in the baseline of the changes.
-        host: Base URL of the city's portal, or ``None`` if the city left the cities file.
+        host: Base URL and portal software of the city, or ``None`` if the city left the cities file.
         run: Run the notice comes from.
 
     Returns:
@@ -90,11 +103,21 @@ def _csv_row(notice: dict[str, Any], host: str | None, run: str) -> list[Any]:
     """
     fields = notice.get("fields") or {}
     return [
-        notice["city"], run, notice["portal_id"], fields.get("Nº Licitação") or fields.get("Nº Edital"),
-        fields.get("Nº Processo"), fields.get("Modalidade"), notice.get("status"), notice.get("title"),
-        notice.get("description"), fields.get("Postagem"), fields.get("Realização"), notice.get("updated_at"),
-        notice.get("estimated_value"), notice.get("awarded_value"),
-        notice_url(host, notice["portal_id"]) if host else None,
+        notice["city"],
+        run,
+        notice["portal_id"],
+        fields.get("Nº Licitação") or fields.get("Nº Edital"),
+        fields.get("Nº Processo"),
+        fields.get("Modalidade"),
+        notice.get("status"),
+        notice.get("title"),
+        notice.get("description"),
+        fields.get("Postagem") or fields.get("Publicação"),
+        fields.get("Realização") or fields.get("Abertura"),
+        notice.get("updated_at"),
+        notice.get("estimated_value"),
+        notice.get("awarded_value"),
+        notice_url(host[0], notice["portal_id"], host[1]) if host else None,
     ]
 
 
@@ -115,7 +138,10 @@ def build_list(cities_file: Path, data_dir: Path, destination: Path) -> Path:
     notices, origin = read_baseline(data_dir)
     if not origin:
         raise FileNotFoundError(f"no notice baseline in {data_dir}")
-    hosts = {c["name"]: c["host"] for c in yaml.safe_load(cities_file.read_text(encoding="utf-8"))["cities"]}
+    hosts = {
+        c["name"]: (c["host"], c.get("portal", "instar"))
+        for c in yaml.safe_load(cities_file.read_text(encoding="utf-8"))["cities"]
+    }
     rows = [_row(e, hosts.get(city)) for city, listing in notices.items() for e in listing]
     data = json.dumps({"columns": COLUMNS, "notices": rows, "baseline": origin}, ensure_ascii=False)
     total = html.escape(f"{len(rows):,}")

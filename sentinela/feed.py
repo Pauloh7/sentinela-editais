@@ -8,12 +8,13 @@ entries, so the feed never announces as new a notice that only reappeared after 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from xml.etree import ElementTree
 
+from sentinela.models import TIMEZONE
 from sentinela.panel import notice_url
 
 FEED_FILE = "feed.xml"
@@ -24,8 +25,6 @@ RUNS_IN_FEED = 30
 """How many of the most recent runs go into the feed (one a day: about a month)."""
 MAX_ENTRIES = 500
 """Cap on entries, so the feed does not grow without limit on a day with many notices."""
-RUN_UTC_OFFSET = timezone(timedelta(hours=-3))
-"""Time zone of the run name (``YYYYMMDDTHHMMSS``, Brasília time)."""
 ATOM = "http://www.w3.org/2005/Atom"
 
 
@@ -41,7 +40,7 @@ def run_date(run: str) -> datetime:
     Raises:
         ValueError: If the name is not in that format.
     """
-    return datetime.strptime(run, "%Y%m%dT%H%M%S").replace(tzinfo=RUN_UTC_OFFSET)
+    return datetime.strptime(run, "%Y%m%dT%H%M%S").replace(tzinfo=TIMEZONE)
 
 
 def _notice_title(notice: dict[str, Any]) -> str:
@@ -81,30 +80,34 @@ def entries(data_dir: Path, runs: int = RUNS_IN_FEED) -> list[dict[str, Any]]:
             changes = city.get("changes")
             if not changes or not changes.get("compared"):
                 continue
-            host = city["host"]
+            host, portal = city["host"], city.get("portal", "instar")
             prefix = f"tag:pauloh7.github.io,2026:sentinela-editais/{name}/{quote(city['city'])}"
             # The id suffixes "novo" (new) and "alterado" (changed) stay in Portuguese: an Atom entry id must not
             # change, or feed readers show the entries already published again.
             for notice in changes["new"]:
-                found.append({
-                    "id": f"{prefix}/{notice['portal_id']}/novo",
-                    "title": f"{city['city']}: {_notice_title(notice)}",
-                    "link": notice_url(host, notice["portal_id"]),
-                    "updated": when,
-                    "summary": "; ".join(
-                        str(p) for p in (f"status: {notice.get('status')}", notice.get("description")) if p
-                    ),
-                })
+                found.append(
+                    {
+                        "id": f"{prefix}/{notice['portal_id']}/novo",
+                        "title": f"{city['city']}: {_notice_title(notice)}",
+                        "link": notice_url(host, notice["portal_id"], portal),
+                        "updated": when,
+                        "summary": "; ".join(
+                            str(p) for p in (f"status: {notice.get('status')}", notice.get("description")) if p
+                        ),
+                    }
+                )
             for changed in changes["changed"]:
-                found.append({
-                    "id": f"{prefix}/{changed['portal_id']}/alterado",
-                    "title": f"{city['city']} (changed): {changed['title']}",
-                    "link": notice_url(host, changed["portal_id"]),
-                    "updated": when,
-                    "summary": "; ".join(
-                        f"{m['field_name']}: {m['before']} → {m['after']}" for m in changed["field_changes"]
-                    ),
-                })
+                found.append(
+                    {
+                        "id": f"{prefix}/{changed['portal_id']}/alterado",
+                        "title": f"{city['city']} (changed): {changed['title']}",
+                        "link": notice_url(host, changed["portal_id"], portal),
+                        "updated": when,
+                        "summary": "; ".join(
+                            f"{m['field_name']}: {m['before']} → {m['after']}" for m in changed["field_changes"]
+                        ),
+                    }
+                )
     return found[:MAX_ENTRIES]
 
 

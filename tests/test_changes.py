@@ -11,12 +11,12 @@ import pytest
 
 from sentinela.changes import (
     BASELINE_FILE,
-    OLD_NOTICES_FILE,
     NOTICES_DIR,
+    OLD_NOTICES_FILE,
     city_file,
     compare_city,
-    save_baseline,
     read_baseline,
+    save_baseline,
     summary,
 )
 from sentinela.panel import build_panel, changes_section
@@ -42,7 +42,10 @@ def _notice(
         "title": f"Pregão {portal_id}.2026",
         "description": f"Objeto do edital {portal_id}",
         "fields": {
-            "Nº Licitação": f"{portal_id}/2026", "Modalidade": "Pregão Eletrônico", "Situação": status, **fields
+            "Nº Licitação": f"{portal_id}/2026",
+            "Modalidade": "Pregão Eletrônico",
+            "Situação": status,
+            **fields,
         },
         "status": status,
         "updated_at": updated_on,
@@ -146,7 +149,9 @@ def test_saving_baseline_replaces_only_the_approved_cities(tmp_path: Path) -> No
     notices, origin = read_baseline(tmp_path)
     assert origin == {"A": "e3", "B": "e1", "C": "e2"}
     assert {city: [e["portal_id"] for e in listing] for city, listing in notices.items()} == {
-        "A": [2], "B": [20], "C": [30]
+        "A": [2],
+        "B": [20],
+        "C": [30],
     }
     assert notices["B"] == [baseline_b]
     assert not (tmp_path / OLD_NOTICES_FILE).exists()
@@ -213,9 +218,19 @@ def test_panel_shows_link_and_escapes_the_text() -> None:
     run: dict[str, Any] = {
         "run": "e2",
         "pncp_window": None,
-        "cities": [{"city": "Andradina", "host": "https://www.andradina.sp.gov.br", "verdict": "ok",
-                    "reported_total": 1, "extracted_count": 1, "page_count": 1, "findings": [], "pncp": None,
-                    "changes": changes}],
+        "cities": [
+            {
+                "city": "Andradina",
+                "host": "https://www.andradina.sp.gov.br",
+                "verdict": "ok",
+                "reported_total": 1,
+                "extracted_count": 1,
+                "page_count": 1,
+                "findings": [],
+                "pncp": None,
+                "changes": changes,
+            }
+        ],
     }
     panel = build_panel(run)
     assert "href='https://www.andradina.sp.gov.br/portal/editais/0/1/7/'" in panel

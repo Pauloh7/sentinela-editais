@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from sentinela import cli
+from sentinela import pncp_store
 
 
 def _script() -> ModuleType:
@@ -40,14 +40,33 @@ def _city(name: str, verdict: str = "ok", pncp_failures: list[str] | None = None
         The city's record.
     """
     return {
-        "city": name, "verdict": verdict, "reported_total": 2, "extracted_count": 2, "findings": [],
-        "pncp": {"window": ["2026-10-21", "2026-12-20"], "purchases": 0, "matched": [], "loosely_matched": [],
-                 "process_only": [], "keyless": [], "missing": [], "missing_competitive": 0,
-                 "failures": pncp_failures or []},
+        "city": name,
+        "verdict": verdict,
+        "reported_total": 2,
+        "extracted_count": 2,
+        "findings": [],
+        "pncp": {
+            "window": ["2026-10-21", "2026-12-20"],
+            "purchases": 0,
+            "matched": [],
+            "loosely_matched": [],
+            "process_only": [],
+            "keyless": [],
+            "missing": [],
+            "missing_competitive": 0,
+            "failures": pncp_failures or [],
+        },
         "pncp_queries": {"requests": 20, "retries": {"429": 1}, "seconds": 50.4},
         "pncp_failure_streak": streak,
-        "changes": {"compared": True, "since": "e1", "reason": None, "new": [{}], "changed": [],
-                    "updated": [], "removed": []},
+        "changes": {
+            "compared": True,
+            "since": "e1",
+            "reason": None,
+            "new": [{}],
+            "changed": [],
+            "updated": [],
+            "removed": [],
+        },
     }
 
 
@@ -103,4 +122,4 @@ def test_bad_verdict_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 def test_failure_streak(failures: list[str], queried: bool, previous_count: int, expected: int) -> None:
     """A failure adds 1, a success resets to zero, and a run without the PNCP keeps the count."""
     cross_check = {"failures": failures} if queried else None
-    assert cli._failure_streak(cross_check, queried, previous_count) == expected
+    assert pncp_store.failure_streak(cross_check, queried, previous_count) == expected

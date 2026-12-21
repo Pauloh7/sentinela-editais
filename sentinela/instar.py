@@ -12,7 +12,7 @@ import re
 
 from parsel import Selector
 
-from sentinela.models import Notice, CsvRow, ParsedPage
+from sentinela.models import CsvRow, Notice, ParsedPage
 from sentinela.text import normalize
 
 ITEMS_PER_PAGE = 50
@@ -59,6 +59,19 @@ _DETAIL_LINK = re.compile(r"^/portal/editais/0/1/(\d+)/?$")
 _ANY_DETAIL_LINK = re.compile(r"^(?:https?://[^/]+)?/portal/editais/0/1/(\d+)/?$")
 _ITEM_ID = re.compile(r"^ed(\d+)$")
 _CSV_DATE = re.compile(r"^\d{2}/\d{2}/\d{4}")
+_CSV_SHAPES: dict[str, re.Pattern[str]] = {
+    "procurement_number": re.compile(r"^(\d+(/\d+)?)?$"),
+    "notice_number": re.compile(r"^(\d+(/\d+)?)?$"),
+    "process_number": re.compile(r"^(\d+(/\d+)?)?$"),
+    "posted": re.compile(r"^(\d{2}/\d{2}/\d{4}( às \d{2}h\d{2})?)?$"),
+    "opening": re.compile(r"^(\d{2}/\d{2}/\d{4}( às \d{2}h\d{2})?)?$"),
+    "updated_at": re.compile(r"^(\d{2}/\d{2}/\d{4}( às \d{2}h\d{2})?)?$"),
+    "estimated_value": re.compile(r"^(R\$ \d{1,3}(\.\d{3})*,\d{2})?$"),
+    "awarded_value": re.compile(r"^(R\$ \d{1,3}(\.\d{3})*,\d{2})?$"),
+}
+"""Shape of each fixed CSV column, empty included. They are the only shapes in the 18,300 rows of the 378 CSVs of the
+runs of 2026-12-19 and 2026-12-20 and of the fixtures. A value outside them means the columns shifted, as in a file
+cut in the middle of a record (the ``;`` of ``&#39;`` in the title then counts as a separator)."""
 
 
 class StructureError(Exception):
@@ -107,13 +120,7 @@ def _read_fields(item: Selector) -> tuple[dict[str, str], list[str]]:
             problems.append(f"info line without a label: {_text(line)[:80]!r}")
             continue
         label = _text(labels[0]).rstrip(":").strip()
-        value = normalize(
-            " ".join(
-                _text(span)
-                for span in line.xpath("./span")
-                if span.root is not labels[0].root
-            )
-        )
+        value = normalize(" ".join(_text(span) for span in line.xpath("./span") if span.root is not labels[0].root))
         if label in fields:
             problems.append(f"label repeated in the item: {label!r}")
             continue
@@ -136,11 +143,7 @@ def _read_item(item: Selector) -> tuple[Notice | None, list[str]]:
         return None, [f"item without a recognizable id: {item.attrib.get('id')!r}"]
     portal_id = int(id_match.group(1))
 
-    link_ids = {
-        int(m.group(1))
-        for href in item.css("a::attr(href)").getall()
-        if (m := _DETAIL_LINK.match(href))
-    }
+    link_ids = {int(m.group(1)) for href in item.css("a::attr(href)").getall() if (m := _DETAIL_LINK.match(href))}
     if link_ids != {portal_id}:
         problems.append(f"ed{portal_id}: detail link points to {sorted(link_ids)}")
 
@@ -226,11 +229,7 @@ def read_page(html: str, url: str, page_number: int) -> ParsedPage:
     else:
         problems.append(f"unreadable result total: {total_texts!r}")
 
-    message = normalize(
-        " ".join(
-            area.css("div.sw_info_resultado_busca span:not(.sw_qtde_resultados)::text").getall()
-        )
-    )
+    message = normalize(" ".join(area.css("div.sw_info_resultado_busca span:not(.sw_qtde_resultados)::text").getall()))
 
     total_pages: int | None = None
     pages_attribute = selector.css("#campoPaginacao::attr(data-total-paginas)").get()
@@ -247,15 +246,9 @@ def read_page(html: str, url: str, page_number: int) -> ParsedPage:
         if notice is not None:
             notices.append(notice)
 
-    anchor_ids = {
-        int(m.group(1))
-        for href in area.css("a::attr(href)").getall()
-        if (m := _ANY_DETAIL_LINK.match(href))
-    }
+    anchor_ids = {int(m.group(1)) for href in area.css("a::attr(href)").getall() if (m := _ANY_DETAIL_LINK.match(href))}
     ids_on_page = {
-        int(m.group(1))
-        for href in selector.css("a::attr(href)").getall()
-        if (m := _ANY_DETAIL_LINK.match(href))
+        int(m.group(1)) for href in selector.css("a::attr(href)").getall() if (m := _ANY_DETAIL_LINK.match(href))
     }
     items_outside = len(selector.css("div.ed_edital")) - len(area.css("div.ed_edital"))
     if ids_on_page != anchor_ids or items_outside:
@@ -352,21 +345,23 @@ def read_csv(content: bytes) -> list[CsvRow]:
         raise StructureError(f"CSV header differs from the known one: {header!r}")
 
     result: list[CsvRow] = []
-    for record in records[1:]:
+    for position, record in enumerate(records[1:], start=1):
         fixed = [normalize(html.unescape(c)) for c in record[-_FIXED_CSV_COLUMNS:]]
-        result.append(
-            CsvRow(
-                title_and_description=normalize(html.unescape(";".join(record[:-_FIXED_CSV_COLUMNS]))),
-                procurement_number=fixed[0],
-                notice_number=fixed[1],
-                process_number=fixed[2],
-                posted=fixed[3],
-                opening=fixed[4],
-                method=fixed[5],
-                status=fixed[6],
-                estimated_value=fixed[7],
-                awarded_value=fixed[8],
-                updated_at=fixed[9],
-            )
+        row = CsvRow(
+            title_and_description=normalize(html.unescape(";".join(record[:-_FIXED_CSV_COLUMNS]))),
+            procurement_number=fixed[0],
+            notice_number=fixed[1],
+            process_number=fixed[2],
+            posted=fixed[3],
+            opening=fixed[4],
+            method=fixed[5],
+            status=fixed[6],
+            estimated_value=fixed[7],
+            awarded_value=fixed[8],
+            updated_at=fixed[9],
         )
+        for column, shape in _CSV_SHAPES.items():
+            if not shape.match(getattr(row, column)):
+                raise StructureError(f"CSV row {position}: unexpected {column} {getattr(row, column)[:40]!r}")
+        result.append(row)
     return result

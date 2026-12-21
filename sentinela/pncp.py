@@ -119,6 +119,9 @@ class Purchase:
     system: str = ""
     """System that sent the purchase to the PNCP (``usuarioNome``): shows where the city hall publishes the
     procurement."""
+    number_text: str = ""
+    """Purchase number as the PNCP has it (``numeroCompra``); some city halls send a code such as ``07.007/2026-DE``,
+    which has no ``number`` but still carries the number and year."""
 
 
 @dataclass
@@ -140,6 +143,8 @@ class CrossCheck:
     missing: list[Purchase] = field(default_factory=list)
     missing_competitive: int = 0
     failures: list[str] = field(default_factory=list)
+    key: str = "number and process"
+    """What ``matched`` used: Instar's bid number and process, or Assesi's number/year and method family."""
 
 
 def _query(
@@ -186,22 +191,83 @@ def _query(
     raise AssertionError("unreachable: the last attempt always returns or raises")
 
 
-def agency_records(
-    cnpj: str,
+def _method_records(
+    client: httpx.Client,
+    pacer: Pacer,
+    usage: Usage,
+    scope: dict[str, str],
+    start: date,
+    end: date,
+    method: int,
+) -> tuple[list[dict[str, Any]], str | None]:
+    """Read every page of one procurement method and check them against the total the API reports.
+
+    Args:
+        client: HTTP client.
+        pacer: Spacing between requests.
+        usage: Where to count requests and retries.
+        scope: ``{"cnpj": ...}`` or ``{"uf": ...}``.
+        start: First day of the publication window.
+        end: Last day of the window.
+        method: Code of the procurement method.
+
+    Returns:
+        The records and ``None``; or no records and the failure, so a partial reading is never kept.
+    """
+    records: list[dict[str, Any]] = []
+    page, total_pages, total = 1, 1, 0
+    while page <= total_pages:
+        params: dict[str, str | int] = {
+            "dataInicial": start.strftime("%Y%m%d"),
+            "dataFinal": end.strftime("%Y%m%d"),
+            "codigoModalidadeContratacao": method,
+            **scope,
+            "pagina": page,
+            "tamanhoPagina": PAGE_SIZE,
+        }
+        try:
+            response = _query(client, params, pacer, usage)
+        except httpx.HTTPError as error:
+            return [], f"method {method}, page {page}: {error}"
+        if response.status_code == 204:
+            if page == 1:
+                return [], None
+            break
+        if response.status_code != 200:
+            return [], f"method {method}, page {page}: HTTP {response.status_code}"
+        try:
+            data = response.json()
+        except ValueError as error:
+            return [], f"method {method}, page {page}: unreadable JSON ({error})"
+        if not isinstance(data.get("totalRegistros"), int):
+            return [], f"method {method}, page {page}: no totalRegistros in the answer"
+        total_pages = int(data.get("totalPaginas") or 1)
+        total = data["totalRegistros"]
+        records.extend(data.get("data") or [])
+        page += 1
+    distinct = {r.get("numeroControlePNCP") for r in records}
+    if not len(records) == total == len(distinct):
+        return [], f"method {method}: read {len(records)} records ({len(distinct)} distinct), the API reports {total}"
+    return records, None
+
+
+def query_records(
+    scope: dict[str, str],
     start: date,
     end: date,
     pacer: Pacer = PACER,
     client: httpx.Client | None = None,
     usage: Usage | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Download from the PNCP the purchase records of one agency in a date window.
+    """Download from the PNCP the purchase records of one agency or one state in a date window.
 
-    The API requires the procurement method, so the search goes through all of them. HTTP 204
-    is the "no results" the API returns; any other status that is not 200 is a failure
-    and is recorded.
+    The API requires the procurement method, so the search goes through all of them. HTTP 204 is the "no results"
+    the API returns; any other status that is not 200 is a failure and is recorded. The records read for a method
+    must add up to the ``totalRegistros`` the API reports for it, with no control number repeated: a page that
+    shifted while the search went through the pages would otherwise lose or repeat a purchase in silence.
 
     Args:
-        cnpj: CNPJ of the agency, digits only.
+        scope: The filter, ``{"cnpj": ...}`` for one agency or ``{"uf": ...}`` for every agency of a state.
         start: First day of the publication window.
         end: Last day of the window.
         pacer: Spacing between requests (the default is the single one of the process).
@@ -219,39 +285,40 @@ def agency_records(
     failures: list[str] = []
     try:
         for method in METHODS:
-            page, total_pages = 1, 1
-            while page <= total_pages:
-                params: dict[str, str | int] = {
-                    "dataInicial": start.strftime("%Y%m%d"),
-                    "dataFinal": end.strftime("%Y%m%d"),
-                    "codigoModalidadeContratacao": method,
-                    "cnpj": cnpj,
-                    "pagina": page,
-                    "tamanhoPagina": PAGE_SIZE,
-                }
-                try:
-                    response = _query(client, params, pacer, usage)
-                except httpx.HTTPError as error:
-                    failures.append(f"method {method}, page {page}: {error}")
-                    break
-                if response.status_code == 204:
-                    break
-                if response.status_code != 200:
-                    failures.append(f"method {method}, page {page}: HTTP {response.status_code}")
-                    break
-                try:
-                    data = response.json()
-                except ValueError as error:
-                    failures.append(f"method {method}, page {page}: unreadable JSON ({error})")
-                    break
-                total_pages = int(data.get("totalPaginas") or 1)
-                records.extend(data.get("data") or [])
-                page += 1
+            method_records, failure = _method_records(client, pacer, usage, scope, start, end, method)
+            if failure:
+                failures.append(failure)
+            else:
+                records.extend(method_records)
     finally:
         usage.seconds += time.monotonic() - began
         if own:
             client.close()
     return records, failures
+
+
+def agency_records(
+    cnpj: str,
+    start: date,
+    end: date,
+    pacer: Pacer = PACER,
+    client: httpx.Client | None = None,
+    usage: Usage | None = None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Download from the PNCP the purchase records of one agency in a date window (``query_records`` by CNPJ).
+
+    Args:
+        cnpj: CNPJ of the agency, digits only.
+        start: First day of the publication window.
+        end: Last day of the window.
+        pacer: Spacing between requests (the default is the single one of the process).
+        client: HTTP client to use.
+        usage: Where to record requests, retries and time, if given.
+
+    Returns:
+        The records as the API returns them, and the failures (procurement method and reason).
+    """
+    return query_records({"cnpj": cnpj}, start, end, pacer, client, usage)
 
 
 def purchases_from_records(cnpj: str, records: list[dict[str, Any]]) -> tuple[list[Purchase], list[str]]:
@@ -282,6 +349,7 @@ def purchases_from_records(cnpj: str, records: list[dict[str, Any]]) -> tuple[li
                 published_on=record.get("dataPublicacaoPncp", ""),
                 process_text=str(record.get("processo") or ""),
                 system=str(record.get("usuarioNome") or ""),
+                number_text=purchase_number,
             )
         )
     return purchases, failures
@@ -406,14 +474,12 @@ def _match_without_year(purchase: Purchase, notices: list[Notice]) -> tuple[list
 
     if process_number is not None:
         normal = [
-            n for n in same_family
-            if keys(n)[0] == purchase.number and (keys(n)[1] or (None,))[0] == process_number
+            n for n in same_family if keys(n)[0] == purchase.number and (keys(n)[1] or (None,))[0] == process_number
         ]
         if normal:
             return normal, "process without the year"
         swapped = [
-            n for n in same_family
-            if keys(n)[1] == purchase.number and (keys(n)[0] or (None,))[0] == process_number
+            n for n in same_family if keys(n)[1] == purchase.number and (keys(n)[0] or (None,))[0] == process_number
         ]
         if swapped:
             return swapped, "numbers swapped"
@@ -470,4 +536,80 @@ def cross_check_purchases(notices: list[Notice], purchases: list[Purchase], wind
         result.missing.append(purchase)
         if purchase.method.startswith(COMPETITIVE_PREFIXES):
             result.missing_competitive += 1
+    return result
+
+
+_ASSESI_CODES = (
+    re.compile(r"(\d{1,3}\.\d{3})\.(\d{4})-[A-Z]+"),
+    re.compile(r"(\d+)/(\d{4})/ ?[A-Z]+(?:/[A-Z]+)*"),
+)
+"""Codes that ``number_and_year`` refuses but whose number and year are clear, seen on 2026-12-20: a dot before the
+year (Canindé: ``12.004.2026-CE``, 41 of 411 notices) and the year followed by the department (Tartarugalzinho:
+``003/2026/SEMSA/PMT``, 32 of 128)."""
+
+
+def _assesi_key(notice: Notice) -> tuple[int, int] | None:
+    """Number and year of an Assesi notice, from its ``Nº Processo``.
+
+    The sites write it as a code with the year (Canindé: ``07.009/2026-DL``), as one of ``_ASSESI_CODES``, or as
+    digits only, with the year in ``Exercício`` (Riachão: ``00030`` and ``2026``). Any other form has no key, and a
+    purchase that belongs to such a notice shows as missing.
+
+    Args:
+        notice: Notice read from an Assesi listing.
+
+    Returns:
+        ``(number, year)``, or ``None`` when no form applies.
+    """
+    process = notice.fields.get("Nº Processo", "")
+    key = number_and_year(process)
+    if key is None:
+        for code in _ASSESI_CODES:
+            if found := code.fullmatch(process):
+                key = (int(found.group(1).replace(".", "")), int(found.group(2)))
+                break
+    if key is None and process.isdigit() and re.fullmatch(r"\d{4}", notice.fields.get("Exercício", "")):
+        key = (int(process), int(notice.fields["Exercício"]))
+    return key
+
+
+def cross_check_by_number(notices: list[Notice], purchases: list[Purchase], window: tuple[str, str]) -> CrossCheck:
+    """Look for each PNCP purchase among the notices of a portal without a separate bid number (Assesi).
+
+    The key is the number/year **and** the family of the procurement method: a purchase matches the only notice of
+    the same family whose ``Nº Processo`` has the number/year of its process or of its purchase number. Number and
+    year alone are not enough: Canindé had *pregão*, *dispensa* and *inexigibilidade* 12.003/2026 at the same time.
+    Checked on 2026-12-20 against the PNCP purchases of the last 60 days of Canindé (16) and Riachão (4): 18 had
+    exactly one notice, the other two none.
+
+    Args:
+        notices: Scraped notices of the city.
+        purchases: PNCP purchases of the agency.
+        window: Dates of the window, for the report.
+
+    Returns:
+        The cross-check; a purchase with more than one candidate is ``keyless``, never matched to one of them.
+    """
+    result = CrossCheck(window=window, purchases=len(purchases), key="number and method")
+    keyed = [(notice, _assesi_key(notice)) for notice in notices]
+    for purchase in purchases:
+        keys = {number_and_year(purchase.process_text), number_and_year(purchase.number_text), purchase.number}
+        keys.discard(None)
+        if not keys:
+            result.keyless.append(purchase.control_number)
+            continue
+        family = method_family(purchase.method)
+        candidates = [
+            notice
+            for notice, key in keyed
+            if key in keys and method_family(notice.fields.get("Modalidade", "")) == family
+        ]
+        if len(candidates) == 1:
+            result.matched.append((purchase.control_number, candidates[0].portal_id))
+        elif candidates:
+            result.keyless.append(purchase.control_number)
+        else:
+            result.missing.append(purchase)
+            if purchase.method.startswith(COMPETITIVE_PREFIXES):
+                result.missing_competitive += 1
     return result

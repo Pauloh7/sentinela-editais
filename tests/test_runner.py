@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 import json
 import threading
@@ -12,10 +13,11 @@ from typing import Any
 
 import httpx
 import pytest
-
-from sentinela import collection as collection_module
-from sentinela import cli
 from test_collection import _inocencia_portal
+
+from sentinela import cli, pncp, pncp_cache, pncp_store, runner, servers
+from sentinela import collection as collection_module
+from sentinela import portals as portal_registry
 
 DELAY = {"lenta": 0.4, "vizinha": 0.4, "media": 0.2, "rapida": 0.0}
 """Seconds each fake portal takes per response, so the first city of the file finishes last."""
@@ -95,7 +97,7 @@ def portals(monkeypatch: pytest.MonkeyPatch) -> Counter:
     real = collection_module.collect_city
 
     def fake_collect(host: str, folder: Path) -> collection_module.Collection:
-        name = cli._host_name(host)
+        name = servers.host_name(host)
         server = ADDRESSES[name]
         label = name.split(".")[0]
         if label == "quebrado":
@@ -112,8 +114,9 @@ def portals(monkeypatch: pytest.MonkeyPatch) -> Counter:
         finally:
             counter.leave(server)
 
-    monkeypatch.setattr(cli, "collect_city", fake_collect)
-    monkeypatch.setattr(cli, "_addresses", lambda name: frozenset({ADDRESSES[name]}))
+    instar = portal_registry.PORTALS["instar"]
+    monkeypatch.setitem(portal_registry.PORTALS, "instar", dataclasses.replace(instar, collect=fake_collect))
+    monkeypatch.setattr(servers, "addresses", lambda name: frozenset({ADDRESSES[name]}))
     return counter
 
 
@@ -133,12 +136,15 @@ def _read(run_dir: Path) -> tuple[dict[str, Any], list[str]]:
 
 def test_portals_in_parallel_and_output_in_file_order(tmp_path: Path, portals: Counter) -> None:
     """The first city finishes last, but the result and the notices come out in the order of the file."""
-    cities = _write_cities(tmp_path, [
-        ("Lenta", "https://lenta.sp.gov.br", None),
-        ("Media", "https://media.sp.gov.br", None),
-        ("Rapida", "https://rapida.sp.gov.br", None),
-    ])
-    folder = cli.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=3)
+    cities = _write_cities(
+        tmp_path,
+        [
+            ("Lenta", "https://lenta.sp.gov.br", None),
+            ("Media", "https://media.sp.gov.br", None),
+            ("Rapida", "https://rapida.sp.gov.br", None),
+        ],
+    )
+    folder = runner.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=3)
     result, city_notices = _read(folder)
     assert [c["city"] for c in result["cities"]] == ["Lenta", "Media", "Rapida"]
     assert [c["verdict"] for c in result["cities"]] == ["ok", "ok", "ok"]
@@ -148,22 +154,28 @@ def test_portals_in_parallel_and_output_in_file_order(tmp_path: Path, portals: C
 
 def test_one_portal_at_a_time_with_concurrent_1(tmp_path: Path, portals: Counter) -> None:
     """With ``concurrent=1`` the collection goes back to one city after the other."""
-    cities = _write_cities(tmp_path, [
-        ("Lenta", "https://lenta.sp.gov.br", None),
-        ("Rapida", "https://rapida.sp.gov.br", None),
-    ])
-    cli.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=1)
+    cities = _write_cities(
+        tmp_path,
+        [
+            ("Lenta", "https://lenta.sp.gov.br", None),
+            ("Rapida", "https://rapida.sp.gov.br", None),
+        ],
+    )
+    runner.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=1)
     assert portals.maximum["*"] == 1
 
 
 def test_same_server_never_in_parallel(tmp_path: Path, portals: Counter) -> None:
     """Two cities on the same server (with and without ``www.``) are collected one after the other."""
-    cities = _write_cities(tmp_path, [
-        ("A", "https://lenta.sp.gov.br", None),
-        ("B", "https://www.lenta.sp.gov.br", None),
-        ("C", "https://rapida.sp.gov.br", None),
-    ])
-    folder = cli.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=4)
+    cities = _write_cities(
+        tmp_path,
+        [
+            ("A", "https://lenta.sp.gov.br", None),
+            ("B", "https://www.lenta.sp.gov.br", None),
+            ("C", "https://rapida.sp.gov.br", None),
+        ],
+    )
+    folder = runner.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=4)
     assert portals.maximum["10.0.0.1"] == 1
     assert portals.maximum["*"] == 2
     assert [c["verdict"] for c in _read(folder)[0]["cities"]] == ["ok", "ok", "ok"]
@@ -171,12 +183,15 @@ def test_same_server_never_in_parallel(tmp_path: Path, portals: Counter) -> None
 
 def test_different_names_on_the_same_ip_never_in_parallel(tmp_path: Path, portals: Counter) -> None:
     """Two portals with different domains and the same IP are collected one after the other."""
-    cities = _write_cities(tmp_path, [
-        ("Lenta", "https://lenta.sp.gov.br", None),
-        ("Rapida", "https://rapida.sp.gov.br", None),
-        ("Vizinha", "https://www.vizinha.sp.gov.br", None),
-    ])
-    folder = cli.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=4)
+    cities = _write_cities(
+        tmp_path,
+        [
+            ("Lenta", "https://lenta.sp.gov.br", None),
+            ("Rapida", "https://rapida.sp.gov.br", None),
+            ("Vizinha", "https://www.vizinha.sp.gov.br", None),
+        ],
+    )
+    folder = runner.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=4)
     assert portals.maximum["10.0.0.1"] == 1
     assert portals.maximum["*"] == 2
     result, city_notices = _read(folder)
@@ -187,32 +202,36 @@ def test_different_names_on_the_same_ip_never_in_parallel(tmp_path: Path, portal
 def test_grouping_merges_groups_linked_by_ip_and_keeps_the_order(monkeypatch: pytest.MonkeyPatch) -> None:
     """A portal that shares an IP with two groups already formed merges both; a name without DNS stays alone."""
     ips = {"a.gov.br": {"1"}, "b.gov.br": {"2"}, "c.gov.br": {"3"}, "d.gov.br": {"1", "2"}, "e.gov.br": set()}
-    monkeypatch.setattr(cli, "_addresses", lambda name: frozenset(ips[name]))
+    monkeypatch.setattr(servers, "addresses", lambda name: frozenset(ips[name]))
     cities = [{"name": n.upper(), "host": f"https://{n}.gov.br"} for n in "abcde"]
-    groups = cli._group_by_server(cities)
+    groups = servers.group_by_server(cities)
     assert [[c["name"] for c in group] for group in groups] == [["A", "B", "D"], ["C"], ["E"]]
 
 
 def test_exception_in_one_city_does_not_bring_down_the_others(tmp_path: Path, portals: Counter) -> None:
     """An unexpected error becomes ``error`` for that city only, with the reason; the others come out normally."""
-    cities = _write_cities(tmp_path, [
-        ("Lenta", "https://lenta.sp.gov.br", None),
-        ("Quebrada", "https://quebrado.sp.gov.br", None),
-        ("Rapida", "https://rapida.sp.gov.br", None),
-    ])
-    folder = cli.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=3)
+    cities = _write_cities(
+        tmp_path,
+        [
+            ("Lenta", "https://lenta.sp.gov.br", None),
+            ("Quebrada", "https://quebrado.sp.gov.br", None),
+            ("Rapida", "https://rapida.sp.gov.br", None),
+        ],
+    )
+    folder = runner.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=3)
     result, city_notices = _read(folder)
     verdicts = {c["city"]: c["verdict"] for c in result["cities"]}
     assert verdicts == {"Lenta": "ok", "Quebrada": "error", "Rapida": "ok"}
     broken = result["cities"][1]
-    assert [(f["rule"], f["detail"]) for f in broken["findings"] if f["severity"] == "error"][0] == (
-        "collection", "unexpected collection failure: RuntimeError: simulated defect"
+    assert next((f["rule"], f["detail"]) for f in broken["findings"] if f["severity"] == "error") == (
+        "collection",
+        "unexpected collection failure: RuntimeError: simulated defect",
     )
     assert city_notices == ["Lenta", "Rapida"]
 
 
 def _fake_pncp(monkeypatch: pytest.MonkeyPatch) -> tuple[Counter, list[str]]:
-    """Replace the PNCP download with one that counts the agencies queried at the same time.
+    """Replace the PNCP queries with ones that count the queries made at the same time.
 
     Args:
         monkeypatch: pytest fixture.
@@ -223,17 +242,18 @@ def _fake_pncp(monkeypatch: pytest.MonkeyPatch) -> tuple[Counter, list[str]]:
     in_pncp = Counter()
     order: list[str] = []
 
-    def fake_download(cnpj: str, start: object, end: object, path: Path) -> None:
+    def fake_query(scope: dict[str, str], *args: object, **kwargs: object) -> tuple[list[Any], list[str]]:
         in_pncp.enter("pncp")
         try:
-            order.append(cnpj)
+            order.append(scope.get("cnpj") or scope["uf"])
             time.sleep(0.2)
         finally:
             in_pncp.leave("pncp")
+        return [], []
 
-    monkeypatch.setattr(cli, "_download_pncp", fake_download)
-    monkeypatch.setattr(cli, "_cross_check", lambda notices, path: {"failures": ["simulated"]})
-    monkeypatch.setattr(cli, "_pncp_queries", lambda path: None)
+    monkeypatch.setattr(pncp, "query_records", fake_query)
+    monkeypatch.setattr(pncp_store, "cross_check", lambda notices, path: {"failures": ["simulated"]})
+    monkeypatch.setattr(pncp_store, "read_queries", lambda path: None)
     return in_pncp, order
 
 
@@ -248,7 +268,7 @@ def test_pncp_one_agency_at_a_time(tmp_path: Path, portals: Counter, monkeypatch
     """With portals in parallel, the PNCP gets one agency at a time, in the order of the file."""
     in_pncp, order = _fake_pncp(monkeypatch)
     cities = _write_cities(tmp_path, THREE_WITH_CNPJ)
-    cli.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=3)
+    runner.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=3)
     assert in_pncp.maximum["pncp"] == 1
     assert order == ["1", "2", "3"]
 
@@ -257,33 +277,35 @@ def test_pncp_starts_without_waiting_for_the_portal(
     tmp_path: Path, portals: Counter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The PNCP of the slow city finishes while its portal is still being collected."""
-    in_pncp, order = _fake_pncp(monkeypatch)
+    _, order = _fake_pncp(monkeypatch)
     collecting: list[bool] = []
-    download = cli._download_pncp
+    query = pncp.query_records
 
-    def download_and_look(cnpj: str, start: date, end: date, path: Path) -> None:
-        download(cnpj, start, end, path)
+    def query_and_look(scope: dict[str, str], *args: object, **kwargs: object) -> tuple[list[Any], list[str]]:
+        answer = query(scope, *args, **kwargs)  # type: ignore[arg-type]
         collecting.append(portals._now.get("10.0.0.1", 0) == 1)
+        return answer
 
-    monkeypatch.setattr(cli, "_download_pncp", download_and_look)
+    monkeypatch.setattr(pncp, "query_records", query_and_look)
     cities = _write_cities(tmp_path, [("Lenta", "https://lenta.sp.gov.br", "1")])
-    cli.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=1)
+    runner.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=1)
     assert order == ["1"]
     assert collecting == [True]
 
 
 def test_unexpected_pncp_failure_becomes_a_stored_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A non-network exception in the PNCP stays in the file as a failure, and not as zero records."""
+
     def corrupt(*args: object, **kwargs: object) -> None:
         raise ValueError("simulated defect")
 
-    monkeypatch.setattr(cli, "agency_records", corrupt)
+    monkeypatch.setattr(pncp_store, "agency_records", corrupt)
     path = tmp_path / "pncp.json.gz"
-    cli._download_pncp("1", date(2026, 12, 1), date(2026, 12, 18), path)
+    pncp_store.download_agency("1", date(2026, 12, 1), date(2026, 12, 18), path)
     content = json.loads(gzip.decompress(path.read_bytes()))
     assert content["failures"] == ["unexpected PNCP failure: ValueError: simulated defect"]
     assert content["records"] == []
-    assert cli._cross_check([], path)["failures"] == content["failures"]
+    assert pncp_store.cross_check([], path)["failures"] == content["failures"]
 
 
 def test_second_run_compares_with_the_first(tmp_path: Path, portals: Counter) -> None:
@@ -291,7 +313,7 @@ def test_second_run_compares_with_the_first(tmp_path: Path, portals: Counter) ->
     status change."""
     cities = _write_cities(tmp_path, [("Lenta", "https://lenta.sp.gov.br", None)])
     data = tmp_path / "data"
-    first = cli.collect(cities, data, None, with_pncp=False, concurrent=1)
+    first = runner.collect(cities, data, None, with_pncp=False, concurrent=1)
     assert _read(first)[0]["cities"][0]["changes"]["reason"] == "no earlier approved collection"
     lines = (data / "notices" / "lenta.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
@@ -303,7 +325,7 @@ def test_second_run_compares_with_the_first(tmp_path: Path, portals: Counter) ->
         encoding="utf-8",
     )
     time.sleep(1.1)
-    second = cli.collect(cities, data, None, with_pncp=False, concurrent=1)
+    second = runner.collect(cities, data, None, with_pncp=False, concurrent=1)
     changes = _read(second)[0]["cities"][0]["changes"]
     assert changes["compared"] and changes["since"] == first.name
     assert [a["portal_id"] for a in changes["changed"]] == [baseline["portal_id"]]
@@ -311,3 +333,87 @@ def test_second_run_compares_with_the_first(tmp_path: Path, portals: Counter) ->
     assert [e["portal_id"] for e in changes["removed"]] == [999999]
     assert changes["new"] == []
     assert json.loads((data / "baseline.json").read_text(encoding="utf-8")) == {"Lenta": second.name}
+
+
+def test_run_records_what_it_cost(tmp_path: Path, portals: Counter) -> None:
+    """Each city keeps the requests and seconds of its collection, and the run adds them up in ``metrics``."""
+    cities = _write_cities(
+        tmp_path, [("Lenta", "https://lenta.sp.gov.br", None), ("Rapida", "https://rapida.sp.gov.br", None)]
+    )
+    result, _ = _read(runner.collect(cities, tmp_path / "data", None, with_pncp=False, concurrent=2))
+    per_city = [city["collection"]["requests"] for city in result["cities"]]
+    assert per_city == [3, 3]  # robots.txt, the only page and its CSV
+    metrics = result["metrics"]
+    assert metrics["cities"] == 2
+    assert metrics["portal_requests"] == 6
+    assert metrics["pncp_requests"] == 0
+    assert metrics["seconds"] >= result["cities"][0]["collection"]["seconds"]
+
+
+def test_reverify_redoes_the_run_from_the_files(tmp_path: Path, portals: Counter) -> None:
+    """Without the network, ``reverify`` reads the stored pages back and reaches the same verdicts and notices."""
+    cities = _write_cities(
+        tmp_path, [("Lenta", "https://lenta.sp.gov.br", None), ("Quebrada", "https://quebrado.sp.gov.br", None)]
+    )
+    data = tmp_path / "data"
+    run_dir = runner.collect(cities, data, None, with_pncp=False, concurrent=2)
+    before, notices_before = _read(run_dir), (run_dir / "notices.jsonl").read_text(encoding="utf-8")
+    runner.reverify(run_dir, data)
+    after = _read(run_dir)
+    assert [(c["verdict"], c["extracted_count"]) for c in after[0]["cities"]] == [
+        (c["verdict"], c["extracted_count"]) for c in before[0]["cities"]
+    ]
+    assert after[0]["cities"][1]["findings"] == before[0]["cities"][1]["findings"]  # network finding kept
+    assert (run_dir / "notices.jsonl").read_text(encoding="utf-8") == notices_before
+    assert "reverified_at" in after[0]
+
+
+def test_command_line_logs_one_json_object_per_line(
+    tmp_path: Path, portals: Counter, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With ``--log-format json``, every log line is JSON with the facts of the event as fields."""
+    cities = _write_cities(tmp_path, [("Lenta", "https://lenta.sp.gov.br", None)])
+    cli.main(["--log-format", "json", "collect", str(cities), str(tmp_path / "data"), "--no-pncp"])
+    lines = capsys.readouterr().out.splitlines()
+    events = [json.loads(line) for line in lines[:-1]]
+    assert lines[-1].startswith("result in ")
+    city = next(e for e in events if e.get("event") == "city")
+    assert (city["city"], city["verdict"], city["collection_requests"]) == ("Lenta", "ok", 3)
+    run = next(e for e in events if e.get("event") == "run")
+    assert run["cities"] == 1 and run["portal_requests"] == 3
+    assert {"time", "level", "logger", "message"} <= set(run)
+
+
+def test_metrics_table_leaves_unmeasured_cells_empty(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A run from before the metrics has no duration: the cell stays empty instead of an estimate."""
+    runs = tmp_path / "data" / "runs"
+    old: dict[str, Any] = {"run": "20261219T001341", "cities": [{"verdict": "ok"}, {"verdict": "error"}]}
+    new: dict[str, Any] = {
+        "run": "20261221T061700",
+        "metrics": {"seconds": 1500.0, "portal_requests": 400},
+        "cities": [{"verdict": "ok", "pncp_queries": {"requests": 20, "retries": {"429": 2}, "seconds": 55.0}}],
+    }
+    for data in (old, new):
+        (runs / data["run"]).mkdir(parents=True)
+        (runs / data["run"] / "result.json").write_text(json.dumps(data), encoding="utf-8")
+    cli.main(["metrics", str(tmp_path / "data")])
+    table = capsys.readouterr().out.splitlines()
+    assert table[2] == "| 20261219T001341 | 2 |  |  |  |  | 1 error, 1 ok |"
+    assert table[3] == "| 20261221T061700 | 1 | 25.0 | 400 | 20 | 2 | 1 ok |"
+
+
+def test_defect_in_the_pncp_refresh_becomes_a_failure_of_each_city(
+    tmp_path: Path, portals: Counter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A programming error in the PNCP thread fails the cross-check of the cities, not the run."""
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("simulated defect")
+
+    monkeypatch.setattr(pncp_cache, "refresh", broken)
+    cities = _write_cities(tmp_path, [("Lenta", "https://lenta.sp.gov.br", "1")])
+    result, _ = _read(runner.collect(cities, tmp_path / "data", None, with_pncp=True, concurrent=1))
+    city = result["cities"][0]
+    assert city["verdict"] == "ok"
+    assert city["pncp"]["failures"] == ["unexpected PNCP failure: RuntimeError: simulated defect"]
+    assert city["pncp_failure_streak"] == 1

@@ -1,0 +1,673 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pauloh7.github.io/sentinela-editais/schemas/result.schema.json",
+  "title": "Run result",
+  "description": "result.json of one run: the verdict, findings, PNCP cross-check, changes and cost of each city. Fields added over time are optional, so the results of older runs still validate.",
+  "type": "object",
+  "required": [
+    "run",
+    "cities"
+  ],
+  "properties": {
+    "run": {
+      "type": "string",
+      "pattern": "^\\d{8}T\\d{6}$",
+      "description": "Start of the run, Brasília time (yyyymmddThhmmss)."
+    },
+    "pncp_window": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "PNCP window, 'yyyy-mm-dd to yyyy-mm-dd', or null if the run did not query the PNCP."
+    },
+    "reverified_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "metrics": {
+      "$ref": "#/$defs/metrics"
+    },
+    "cities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/city"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "finding": {
+      "type": "object",
+      "required": [
+        "severity",
+        "rule",
+        "detail"
+      ],
+      "properties": {
+        "severity": {
+          "enum": [
+            "ok",
+            "confirmed_empty",
+            "suspicious",
+            "error"
+          ]
+        },
+        "rule": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "city": {
+      "type": "object",
+      "required": [
+        "city",
+        "host",
+        "verdict",
+        "reported_total",
+        "extracted_count",
+        "page_count",
+        "findings",
+        "structure"
+      ],
+      "properties": {
+        "city": {
+          "type": "string",
+          "minLength": 1
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z]{2}$"
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^https?://"
+        },
+        "portal": {
+          "enum": [
+            "instar",
+            "assesi"
+          ],
+          "description": "Portal software; absent in runs from before the second portal (Instar)."
+        },
+        "verdict": {
+          "enum": [
+            "ok",
+            "confirmed_empty",
+            "suspicious",
+            "error"
+          ]
+        },
+        "reported_total": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Total the portal states; null when unreadable."
+        },
+        "extracted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/finding"
+          }
+        },
+        "structure": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "collection": {
+          "type": "object",
+          "required": [
+            "started_at",
+            "seconds",
+            "requests"
+          ],
+          "properties": {
+            "started_at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0
+            },
+            "requests": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "pncp": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/cross_check"
+            }
+          ]
+        },
+        "pncp_queries": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/queries"
+            }
+          ]
+        },
+        "pncp_failure_streak": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changes": {
+          "$ref": "#/$defs/changes"
+        }
+      },
+      "additionalProperties": false
+    },
+    "purchase": {
+      "type": "object",
+      "required": [
+        "control_number",
+        "number",
+        "process",
+        "method",
+        "subject",
+        "published_on"
+      ],
+      "properties": {
+        "control_number": {
+          "type": "string"
+        },
+        "number": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/number_and_year"
+            }
+          ]
+        },
+        "process": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/number_and_year"
+            }
+          ]
+        },
+        "method": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        },
+        "published_on": {
+          "type": "string"
+        },
+        "process_text": {
+          "type": "string"
+        },
+        "system": {
+          "type": "string"
+        },
+        "number_text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "number_and_year": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "cross_check": {
+      "type": "object",
+      "description": "PNCP purchases of the window, each classified against the city's notices.",
+      "required": [
+        "window",
+        "purchases",
+        "matched",
+        "loosely_matched",
+        "process_only",
+        "keyless",
+        "missing",
+        "missing_competitive",
+        "failures"
+      ],
+      "properties": {
+        "window": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "purchases": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "matched": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "loosely_matched": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "process_only": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "keyless": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/purchase"
+          }
+        },
+        "missing_competitive": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "key": {
+          "type": "string",
+          "description": "What 'matched' used; absent in runs from before the second portal (number and process)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "queries": {
+      "type": "object",
+      "description": "What the PNCP queries behind the city cost.",
+      "required": [
+        "requests",
+        "retries",
+        "seconds"
+      ],
+      "properties": {
+        "requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "retries": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "scope": {
+          "type": "string"
+        },
+        "shared_by": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "changes": {
+      "type": "object",
+      "required": [
+        "compared"
+      ],
+      "properties": {
+        "compared": {
+          "type": "boolean"
+        },
+        "since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "new": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A notice of the changes, shortened.",
+            "required": [
+              "portal_id",
+              "title"
+            ],
+            "properties": {
+              "portal_id": {
+                "type": "integer"
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "portal_id",
+              "title",
+              "field_changes"
+            ],
+            "properties": {
+              "portal_id": {
+                "type": "integer"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "field_changes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "field_name",
+                    "before",
+                    "after"
+                  ],
+                  "properties": {
+                    "field_name": {
+                      "type": "string"
+                    },
+                    "before": {},
+                    "after": {}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "updated": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A notice of the changes, shortened.",
+            "required": [
+              "portal_id",
+              "title"
+            ],
+            "properties": {
+              "portal_id": {
+                "type": "integer"
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "description": "A notice of the changes, shortened.",
+            "required": [
+              "portal_id",
+              "title"
+            ],
+            "properties": {
+              "portal_id": {
+                "type": "integer"
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "started_at",
+        "seconds",
+        "cities",
+        "portal_requests",
+        "portal_seconds",
+        "pncp_requests",
+        "pncp_seconds",
+        "pncp_retries"
+      ],
+      "properties": {
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cities": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "portal_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "portal_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pncp_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pncp_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "pncp_retries": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

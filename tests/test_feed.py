@@ -10,7 +10,7 @@ from xml.etree import ElementTree
 import pytest
 
 from sentinela import feed
-from sentinela.feed import ATOM, run_date, build_feed
+from sentinela.feed import ATOM, build_feed, run_date
 
 A = f"{{{ATOM}}}"
 
@@ -56,18 +56,28 @@ def _changes(new: list[dict[str, Any]], changed: list[dict[str, Any]], compared:
         The block.
     """
     return {
-        "compared": compared, "since": "20261219T001341" if compared else None,
+        "compared": compared,
+        "since": "20261219T001341" if compared else None,
         "reason": None if compared else "collection with verdict error",
-        "new": new, "changed": changed, "updated": [], "removed": [],
+        "new": new,
+        "changed": changed,
+        "updated": [],
+        "removed": [],
     }
 
 
 NEW = {
-    "portal_id": 1700, "number": "93/2026", "method": "Pregão Eletrônico", "status": "Aberto",
-    "title": "Pregão Eletrônico 93.2026", "description": "Aquisição de <cestas> & kits", "updated_at": None,
+    "portal_id": 1700,
+    "number": "93/2026",
+    "method": "Pregão Eletrônico",
+    "status": "Aberto",
+    "title": "Pregão Eletrônico 93.2026",
+    "description": "Aquisição de <cestas> & kits",
+    "updated_at": None,
 }
 CHANGED = {
-    "portal_id": 1600, "title": "Pregão Eletrônico 80.2026",
+    "portal_id": 1600,
+    "title": "Pregão Eletrônico 80.2026",
     "field_changes": [{"field_name": "status", "before": "Aberto", "after": "Encerrado"}],
 }
 
@@ -110,10 +120,14 @@ def test_feed_with_new_and_changed(tmp_path: Path) -> None:
 
 def test_city_not_compared_and_old_result_yield_no_entries(tmp_path: Path) -> None:
     """A collection not compared (error, no baseline) and a result from before the changes yield no new notice."""
-    _save(tmp_path, "20261220T061700", [
-        _city("Andradina", _changes([NEW], [], compared=False)),
-        _city("Aparecida", None),
-    ])
+    _save(
+        tmp_path,
+        "20261220T061700",
+        [
+            _city("Andradina", _changes([NEW], [], compared=False)),
+            _city("Aparecida", None),
+        ],
+    )
     root = _read(build_feed(tmp_path, tmp_path / "site"))
     assert root.findall(f"{A}entry") == []
     assert root.findtext(f"{A}updated") == "2026-12-20T06:17:00-03:00"
@@ -137,10 +151,14 @@ def test_no_runs_is_an_error(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("notice", "expected"),
     [
-        ({"method": "Pregão Eletrônico", "number": "51/2026", "title": "Pregão Eletrônico nº 51/2026 - SRP"},
-         "Pregão Eletrônico nº 51/2026 - SRP"),
-        ({"method": "Pregão Eletrônico", "number": "93/2026", "title": "Pregão Eletrônico 93.2026"},
-         "Pregão Eletrônico 93/2026: Pregão Eletrônico 93.2026"),
+        (
+            {"method": "Pregão Eletrônico", "number": "51/2026", "title": "Pregão Eletrônico nº 51/2026 - SRP"},
+            "Pregão Eletrônico nº 51/2026 - SRP",
+        ),
+        (
+            {"method": "Pregão Eletrônico", "number": "93/2026", "title": "Pregão Eletrônico 93.2026"},
+            "Pregão Eletrônico 93/2026: Pregão Eletrônico 93.2026",
+        ),
         ({"method": "Dispensa", "number": None, "title": "Dispensa 8.2026"}, "Dispensa 8.2026"),
         ({"method": "Dispensa", "number": "8/2026", "title": None}, "Dispensa 8/2026"),
     ],

@@ -1,0 +1,24 @@
+# pip install -e ".[dev]" && pre-commit install
+# The fixtures are pages and CSVs as the portals and the PNCP served them, byte for byte.
+exclude: ^tests/fixtures/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.5.0
+    hooks:
+      - id: mypy
+        name: mypy --strict
+        args: []
+        pass_filenames: false
+        additional_dependencies: [httpx, parsel, pytest, hypothesis, jsonschema, types-PyYAML, types-jsonschema]
