@@ -81,7 +81,7 @@ A note (severity `ok`) shows up in the report without lowering the verdict. Ther
 - [Design](docs/design.md): goals, architecture, the decisions and their trade-offs, failure modes and scale.
 - [Rules](docs/rules.md): total and pagination, the two counts per page, the CSV as a second reading, the contract of each notice, structure, robots.txt and the load on the portals and the PNCP.
 - [The PNCP as a third source](docs/pncp.md): how purchases are matched to notices on each portal, the records kept between runs, and how the API behaves.
-- [How much of the PNCP each portal lists](docs/pncp-coverage.md): the run of Dec 20, 2026, city by city.
+- [How much of the PNCP each portal lists](docs/pncp-coverage.md): 37 cities on Dec 21, 2026, and what the portals have for each competitive purchase not found.
 - [Mutation testing](docs/mutation-testing.md): what each change to a real page or CSV is caught by (the table is checked by CI).
 - [New cities](docs/new-cities.md): finding Instar portals through Querido Diário and testing them, with the results of Dec 20, 2026.
 - [Run of Dec 19, 2026](docs/run-2026-12-19.md): the first full run, what it caught and what the PNCP showed.
