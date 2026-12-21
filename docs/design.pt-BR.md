@@ -47,6 +47,7 @@ flowchart LR
 | `changes` | O que mudou desde a última coleta aprovada de cada cidade. |
 | `runner` | Orquestração: threads, ordem de saída, métricas da coleta, `reverify`. |
 | `panel`, `listing`, `feed` | Saídas estáticas. |
+| `alerts` | Quais falhas precisam de alguém, e o que fazer com a issue de cada uma. |
 
 ## Uma coleta
 
@@ -55,7 +56,7 @@ flowchart LR
 3. Toda resposta vai para o disco antes de ser lida. O leitor descreve a página; a verificação decide.
 4. As cidades são verificadas e gravadas na ordem do `cities.yaml`, qualquer que seja a ordem em que terminaram, então duas coletas dos mesmos dados geram os mesmos arquivos.
 5. Uma cidade que termina `ok` ou `confirmed_empty` vira a própria referência para a próxima coleta; qualquer outra mantém a anterior.
-6. No GitHub Actions a coleta grava `result.json`, as referências e o cache do PNCP no ramo `dados`, publica o painel e fica vermelha quando alguma cidade termina `error` ou `suspicious`.
+6. No GitHub Actions a coleta grava `result.json`, as referências e o cache do PNCP no ramo `dados`, publica o painel e fica vermelha quando alguma cidade termina `error` ou `suspicious`. Cada uma dessas cidades tem uma issue no GitHub, aberta pela primeira coleta que falha e fechada pela que comprova a cidade de novo.
 
 ## Decisões
 
@@ -113,6 +114,12 @@ O segundo fornecedor entrou como um par de módulos (leitor e regras) e uma entr
 
 O painel, a lista de editais, o CSV e o feed Atom são arquivos no GitHub Pages, refeitos a cada coleta. Nada para manter rodando, nada para atacar, e o feed deixa qualquer pessoa acompanhar uma cidade sem criar conta.
 
+### Falhas como issues
+
+Uma execução vermelha diz que algo falhou; a issue diz o quê, desde quando e se já acabou. É uma por cidade, então uma falha que dura uma semana é uma issue, e não sete avisos. Para fechar vale a mesma regra dos vereditos: uma cidade fora da coleta, ou uma coleta sem resultado, não prova nada e deixa a issue aberta. O `alerts` só decide, a partir do resultado e das issues abertas, e um script pequeno aplica as decisões com o `gh`, então as regras são testadas sem o GitHub.
+
+*Custo:* a execução tem permissão de escrita nas issues, e uma execução que o GitHub interrompe antes de os passos começarem não deixa issue, só a execução vermelha, ou nem isso.
+
 ## Modos de falha
 
 | O que acontece | Resultado |
@@ -123,9 +130,10 @@ O painel, a lista de editais, o CSV e o feed Atom são arquivos no GitHub Pages,
 | Erro HTTP, redirecionamento, conteúdo de outro tipo, robots.txt proíbe | `error`, sem nova tentativa |
 | A exportação discorda da listagem, item a item | `error` |
 | O total cai mais da metade (a partir de 20) | `suspicious` |
-| O PNCP falha ou demora | a coluna do PNCP da cidade mostra a falha; o veredito não muda; vermelho depois de 3 coletas seguidas |
+| O PNCP falha ou demora | a coluna do PNCP da cidade mostra a falha; o veredito não muda; vermelho, com issue, depois de 3 coletas seguidas |
 | Um defeito na atualização do PNCP | cada cidade recebe uma falha do PNCP; a coleta continua |
 | Um defeito na coleta de uma cidade | essa cidade fica `error`; as outras continuam |
+| A coleta para antes de gravar o resultado | uma issue sobre a execução, com o passo que falhou |
 | Falta o arquivo de referência de uma cidade | a coleta para, em vez de mostrar todos os editais como novos |
 
 ## Escala

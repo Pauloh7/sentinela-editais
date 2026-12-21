@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- One GitHub issue per city that ends `error` or `suspicious`, or whose PNCP query fails for 3 runs in a row, and one for a run that does not finish. A run that proves the city again closes it.
+
 ## [0.3.0] - 2026-12-21
 
 ### Changed

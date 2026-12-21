@@ -3,8 +3,8 @@
 Usage: ``python scripts/check_verdicts.py data/runs/<timestamp>/result.json``.
 
 Prints the verdict and the PNCP status of each city. A city with ``error`` or ``suspicious`` becomes an Actions error
-annotation and makes the script exit with 1, so that the scheduled run turns red and GitHub sends a notification. A
-PNCP failure is only a warning, because the PNCP is not part of the collection verdict, until
+annotation and makes the script exit with 1, so that the scheduled run turns red (``failure_issues.py`` opens the
+issues). A PNCP failure is only a warning, because the PNCP is not part of the collection verdict, until
 ``PNCP_FAILURE_LIMIT`` runs in a row on the same city: from then on it is an error, so that the failure does not go
 unnoticed.
 
@@ -21,13 +21,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from sentinela.alerts import PASSING, PNCP_FAILURE_LIMIT
 from sentinela.changes import summary as changes_summary
 from sentinela.panel import pncp_status
 from sentinela.pncp_store import cost_text
-
-PASSING = ("ok", "confirmed_empty")
-PNCP_FAILURE_LIMIT = 3
-"""Runs in a row with the PNCP failing on a city from which the failure turns the run red."""
 
 
 def _cell(value: Any) -> str:
