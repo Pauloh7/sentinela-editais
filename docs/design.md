@@ -130,7 +130,7 @@ The panel, the notice list, the CSV and the Atom feed are files on GitHub Pages,
 
 ## Scale
 
-Measured on Dec 20, 2026: a GitHub Actions run of 12 Instar cities took 14 minutes, setup included; a local run of the 5 Assesi cities took 42 s for 45 requests.
+Measured on GitHub Actions on Dec 21, 2026, with the 37 cities (33,864 notices, 1,437 portal requests): the first run, which had to download 60 days of the PNCP for every city, took 64 minutes and 746 PNCP requests; the next one, the same day and with the records kept, took 15 minutes and none. A daily run also asks the PNCP for the day before, one query per state; that has not been measured yet.
 
 *Estimate*, not measured: the time of a run is bounded by the largest server group (requests × 2 s) and by the PNCP queue (requests × 2.5 s). For a few hundred cities the next limits would be, in order: the 180-minute timeout of the workflow, the number of threads, and the size of the PNCP state batches of the first run (all backfilled by CNPJ). The natural split is by state, one workflow job per state, since the PNCP batches are already per state.
 

@@ -130,7 +130,7 @@ O painel, a lista de editais, o CSV e o feed Atom são arquivos no GitHub Pages,
 
 ## Escala
 
-Medido em 20/12/2026: uma coleta de 12 cidades Instar no GitHub Actions levou 14 minutos, com a preparação do ambiente; uma coleta local das 5 cidades Assesi levou 42 s para 45 requisições.
+Medido no GitHub Actions em 21/12/2026, com as 37 cidades (33.864 editais, 1.437 requisições aos portais): a primeira coleta, que teve de baixar 60 dias do PNCP para cada cidade, levou 64 minutos e 746 requisições ao PNCP; a seguinte, no mesmo dia e com os registros guardados, levou 15 minutos e nenhuma. Uma coleta diária também pede ao PNCP o dia anterior, numa consulta por estado; isso ainda não foi medido.
 
 *Estimativa*, não medida: o tempo de uma coleta é limitado pelo maior grupo de servidor (requisições × 2 s) e pela fila do PNCP (requisições × 2,5 s). Para algumas centenas de cidades os próximos limites seriam, nesta ordem: o tempo máximo de 180 minutos do workflow, o número de threads e o tamanho dos lotes do PNCP na primeira coleta (todas completadas por CNPJ). A divisão natural é por estado, um job do workflow por estado, já que os lotes do PNCP já são por estado.
 
