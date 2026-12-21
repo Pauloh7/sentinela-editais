@@ -202,6 +202,112 @@ def _differences(notice: Notice, line: CsvRow) -> list[str]:
     return [name for name, (from_page, from_csv) in pairs.items() if from_page != from_csv]
 
 
+def _uniqueness_rules(ids: list[int], total: int | None) -> list[Finding]:
+    """Check that no notice repeats and that the distinct ones add up to the reported total.
+
+    Args:
+        ids: Id of each notice read, in order.
+        total: Reported total, or ``None`` if unreadable.
+
+    Returns:
+        The findings.
+    """
+    findings: list[Finding] = []
+    repeated = sorted(i for i, times in Counter(ids).items() if times > 1)
+    if repeated:
+        findings.append(Finding(Verdict.ERROR, "uniqueness", f"ids repeated across pages: {repeated[:10]}"))
+    if total is not None and len(set(ids)) != total:
+        findings.append(
+            Finding(Verdict.ERROR, "total", f"{len(set(ids))} distinct notices extracted, portal reports {total}")
+        )
+    return findings
+
+
+def _csv_rules(pages: list[ParsedPage], csvs: list[list[CsvRow] | StructureError]) -> list[Finding]:
+    """Compare each page with its CSV, which also copies the CSV values to the notices.
+
+    Args:
+        pages: Pages read, in order.
+        csvs: For each page, the CSV rows or the error raised while reading it.
+
+    Returns:
+        The findings.
+    """
+    findings: list[Finding] = []
+    if len(csvs) != len(pages):
+        findings.append(Finding(Verdict.ERROR, "CSV", f"{len(csvs)} CSVs for {len(pages)} pages"))
+    for page, page_csv in zip(pages, csvs, strict=False):  # a count mismatch is reported above
+        if isinstance(page_csv, StructureError):
+            findings.append(Finding(Verdict.ERROR, "CSV", f"page {page.page_number}: {page_csv}"))
+        else:
+            findings.extend(_compare_csv(page, page_csv))
+    return findings
+
+
+def _history_rules(
+    structure: list[str], previous_structure: list[str] | None, total: int | None, previous_total: int | None
+) -> list[Finding]:
+    """Compare the listing with the previous run: new elements and a large drop of the total.
+
+    Args:
+        structure: Elements of the listing in this run.
+        previous_structure: Elements in the previous run, if any.
+        total: Reported total, or ``None`` if unreadable.
+        previous_total: Total reported in the previous run, if any.
+
+    Returns:
+        The findings.
+    """
+    findings: list[Finding] = []
+    new = [] if previous_structure is None else sorted(set(structure) - set(previous_structure))
+    if new:
+        findings.append(Finding(Verdict.SUSPICIOUS, "structure", f"new elements in the listing: {new[:10]}"))
+    if (
+        total is not None
+        and previous_total is not None
+        and previous_total >= MIN_FOR_DROP
+        and total < previous_total * (1 - SUSPICIOUS_DROP)
+    ):
+        findings.append(Finding(Verdict.SUSPICIOUS, "history", f"total dropped from {previous_total} to {total}"))
+    return findings
+
+
+def _is_confirmed_empty(pages: list[ParsedPage], total: int | None) -> bool:
+    """Tell whether the portal itself says there is no notice, and nothing on the page contradicts it.
+
+    Args:
+        pages: Pages read, at least one.
+        total: Reported total, or ``None`` if unreadable.
+
+    Returns:
+        ``True`` only with a total of 0, the portal's own message on a single page, and no notice item or link there.
+    """
+    first = pages[0]
+    return (
+        total == 0
+        and len(pages) == 1
+        and first.result_message == EMPTY_MESSAGE
+        and not first.notices
+        and first.anchor_count == 0
+    )
+
+
+def _verdict(findings: list[Finding], confirmed_empty: bool) -> Verdict:
+    """The verdict of the city: the most severe finding, or what the portal gave when there is none.
+
+    Args:
+        findings: Findings of every rule.
+        confirmed_empty: Whether the portal itself says there is no notice.
+
+    Returns:
+        The verdict.
+    """
+    serious = [f.severity for f in findings if f.severity != Verdict.OK]
+    if serious:
+        return max(serious, key=SEVERITY.__getitem__)
+    return Verdict.CONFIRMED_EMPTY if confirmed_empty else Verdict.OK
+
+
 def verify_city(
     city: str,
     host: str,
@@ -233,56 +339,16 @@ def verify_city(
         findings.append(Finding(Verdict.ERROR, "collection", NO_PAGE_READ))
         return CityResult(city, host, Verdict.ERROR, None, 0, 0, findings, structure, notices)
 
-    total, page_findings = _page_rules(pages)
-    findings.extend(page_findings)
-
     ids = [e.portal_id for e in notices]
-    repeated = sorted(i for i, times in Counter(ids).items() if times > 1)
-    if repeated:
-        findings.append(Finding(Verdict.ERROR, "uniqueness", f"ids repeated across pages: {repeated[:10]}"))
-    if total is not None and len(set(ids)) != total:
-        findings.append(
-            Finding(Verdict.ERROR, "total", f"{len(set(ids))} distinct notices extracted, portal reports {total}")
-        )
+    total, page_findings = _page_rules(pages)
+    findings += page_findings
+    findings += _uniqueness_rules(ids, total)
+    findings += _csv_rules(pages, csvs)  # before the contract, which accepts an empty field only if the CSV agrees
+    findings += contract_findings(notices)
+    findings += _history_rules(structure, previous_structure, total, previous_total)
 
-    confirmed_empty = (
-        total == 0
-        and len(pages) == 1
-        and pages[0].result_message == EMPTY_MESSAGE
-        and not notices
-        and pages[0].anchor_count == 0
-    )
-
-    if len(csvs) != len(pages):
-        findings.append(Finding(Verdict.ERROR, "CSV", f"{len(csvs)} CSVs for {len(pages)} pages"))
-    for page, page_csv in zip(pages, csvs, strict=False):  # a count mismatch is reported above
-        if isinstance(page_csv, StructureError):
-            findings.append(Finding(Verdict.ERROR, "CSV", f"page {page.page_number}: {page_csv}"))
-            continue
-        findings.extend(_compare_csv(page, page_csv))
-
-    findings.extend(contract_findings(notices))
-
-    if previous_structure is not None:
-        new = sorted(set(structure) - set(previous_structure))
-        if new:
-            findings.append(Finding(Verdict.SUSPICIOUS, "structure", f"new elements in the listing: {new[:10]}"))
-    if (
-        total is not None
-        and previous_total is not None
-        and previous_total >= MIN_FOR_DROP
-        and total < previous_total * (1 - SUSPICIOUS_DROP)
-    ):
-        findings.append(Finding(Verdict.SUSPICIOUS, "history", f"total dropped from {previous_total} to {total}"))
-
-    serious = [f for f in findings if f.severity != Verdict.OK]
-    if serious:
-        verdict = max((f.severity for f in serious), key=SEVERITY.__getitem__)
-    elif confirmed_empty:
-        verdict = Verdict.CONFIRMED_EMPTY
-    elif total == 0:
-        verdict = Verdict.ERROR
+    confirmed_empty = _is_confirmed_empty(pages, total)
+    if total == 0 and not confirmed_empty and all(f.severity == Verdict.OK for f in findings):
         findings.append(Finding(Verdict.ERROR, "empty", 'total 0 without the "no results" message from the portal'))
-    else:
-        verdict = Verdict.OK
+    verdict = _verdict(findings, confirmed_empty)
     return CityResult(city, host, verdict, total, len(set(ids)), len(pages), findings, structure, notices)

@@ -15,7 +15,8 @@ from __future__ import annotations
 import gzip
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -141,6 +142,132 @@ def _with_retry[T](fetch: Callable[[], T], pause: float, collection: Collection,
         return result
 
 
+@dataclass
+class _Session:
+    """The requests of one city: robots.txt, the pause between requests, and where the answers are stored."""
+
+    client: httpx.Client
+    host: str
+    folder: Path
+    pause: float
+    collection: Collection
+    robots: RobotFileParser | None = None
+
+    def read_robots(self) -> bool:
+        """Read robots.txt and take its ``Crawl-delay`` when it is longer than the pause.
+
+        Returns:
+            Whether the collection can go on; if robots.txt cannot be read, the finding is recorded.
+        """
+        try:
+            self.robots = self._request(partial(_robots, self.client, self.host), "robots.txt")
+        except httpx.HTTPError as error:
+            self._error("robots", f"unreadable robots.txt: {error}")
+            return False
+        delay = None if self.robots is None else self.robots.crawl_delay(USER_AGENT)
+        if delay is not None:
+            self.pause = max(self.pause, float(delay))
+        return True
+
+    def allowed(self, url: str) -> bool:
+        """Tell whether robots.txt allows a URL; if it does not, the finding is recorded.
+
+        Args:
+            url: URL about to be requested.
+
+        Returns:
+            Whether the URL can be requested.
+        """
+        if self.robots is None or self.robots.can_fetch(USER_AGENT, url):
+            return True
+        self._error("robots", f"robots.txt does not allow {url}")
+        return False
+
+    def download(self, url: str, label: str, file: str, wait: bool = True) -> httpx.Response:
+        """Download a URL and store the raw response.
+
+        Args:
+            url: URL to request.
+            label: What is being requested, for the note of a retry.
+            file: Name to store the response under.
+            wait: Whether to pause before the request.
+
+        Returns:
+            The response.
+
+        Raises:
+            httpx.HTTPError: As in ``_download``, after the retry of a dropped connection.
+        """
+        if wait:
+            time.sleep(self.pause)
+        response = self._request(partial(_download, self.client, url), label)
+        _store(self.folder, file, response.content)
+        return response
+
+    def page(self, url: str, number: int, read: Callable[[str], ParsedPage]) -> str | None:
+        """Download, store and read a listing page, which goes into the collection.
+
+        Args:
+            url: Address of the page.
+            number: Page number.
+            read: Parser that turns the HTML into the page.
+
+        Returns:
+            The HTML, or ``None`` if the page failed, with the finding recorded.
+        """
+        try:
+            response = self.download(url, f"page {number}", f"page_{number:03d}.html", wait=number > 1)
+            self.collection.pages.append(read(response.text))
+        except httpx.HTTPError as error:
+            self._error("collection", f"page {number}: {error}")
+            return None
+        except StructureError as error:
+            self._error("structure", f"page {number}: {error}")
+            return None
+        return response.text
+
+    def _request[T](self, fetch: Callable[[], T], label: str) -> T:
+        """Make a request with the retry of a dropped connection.
+
+        Args:
+            fetch: Function that makes the request.
+            label: What is being requested.
+
+        Returns:
+            What ``fetch`` returned.
+        """
+        return _with_retry(fetch, self.pause, self.collection, label)
+
+    def _error(self, rule: str, detail: str) -> None:
+        """Record an error of the collection.
+
+        Args:
+            rule: Name of the rule.
+            detail: What happened.
+        """
+        self.collection.findings.append(Finding(Verdict.ERROR, rule, detail))
+
+
+@contextmanager
+def _session(host: str, folder: Path, pause: float, client: httpx.Client | None) -> Iterator[_Session]:
+    """Open the session of a city and close the HTTP client at the end, unless it came from the caller.
+
+    Args:
+        host: Scheme and domain of the portal, without a trailing slash.
+        folder: Where to store the raw responses.
+        pause: Seconds between requests.
+        client: HTTP client to use, or ``None`` to create one.
+
+    Yields:
+        The session, with an empty collection.
+    """
+    if client is not None:
+        yield _Session(client, host, folder, pause, Collection())
+        return
+    with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True) as own:
+        yield _Session(own, host, folder, pause, Collection())
+
+
 def collect_city(
     host: str,
     folder: Path,
@@ -158,63 +285,43 @@ def collect_city(
     Returns:
         The pages, the CSVs and the collection failures. The collection stops at the first failure.
     """
-    collection = Collection()
-    own = client is None
-    client = client or httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
-    try:
-        try:
-            robots = _with_retry(partial(_robots, client, host), pause, collection, "robots.txt")
-        except httpx.HTTPError as error:
-            collection.findings.append(Finding(Verdict.ERROR, "robots", f"unreadable robots.txt: {error}"))
+    csv_url = f"{host}/csv.php"
+    with _session(host, folder, pause, client) as session:
+        collection = session.collection
+        if not session.read_robots():
             return collection
-        if robots is not None:
-            delay = robots.crawl_delay(USER_AGENT)
-            if delay is not None:
-                pause = max(pause, float(delay))
-
-        page_number, total_pages = 1, 1
-        while page_number <= total_pages:
-            url = page_url(host, page_number)
-            csv_url = f"{host}/csv.php"
-            for target_url in (url, csv_url):
-                if robots is not None and not robots.can_fetch(USER_AGENT, target_url):
-                    collection.findings.append(
-                        Finding(Verdict.ERROR, "robots", f"robots.txt does not allow {target_url}")
-                    )
-                    return collection
-            try:
-                if page_number > 1:
-                    time.sleep(pause)
-                response = _with_retry(partial(_download, client, url), pause, collection, f"page {page_number}")
-                _store(folder, f"page_{page_number:03d}.html", response.content)
-                page = read_page(response.text, url, page_number)
-            except httpx.HTTPError as error:
-                collection.findings.append(Finding(Verdict.ERROR, "collection", f"page {page_number}: {error}"))
+        number, total_pages = 1, 1
+        while number <= total_pages:
+            url = page_url(host, number)
+            if not (session.allowed(url) and session.allowed(csv_url)):
                 return collection
-            except StructureError as error:
-                collection.findings.append(Finding(Verdict.ERROR, "structure", f"page {page_number}: {error}"))
+            if session.page(url, number, partial(read_page, url=url, page_number=number)) is None:
                 return collection
-            collection.pages.append(page)
-
-            try:
-                time.sleep(pause)
-                csv_response = _with_retry(
-                    partial(_download, client, csv_url), pause, collection, f"CSV of page {page_number}"
-                )
-                _store(folder, f"csv_{page_number:03d}.csv", csv_response.content)
-                collection.csvs.append(read_csv(csv_response.content))
-            except httpx.HTTPError as error:
-                collection.csvs.append(StructureError(f"CSV not downloaded: {error}"))
-            except StructureError as error:
-                collection.csvs.append(error)
-
-            if page_number == 1 and page.reported_total is not None:
-                total_pages = max(1, math.ceil(page.reported_total / ITEMS_PER_PAGE))
-            page_number += 1
-    finally:
-        if own:
-            client.close()
+            collection.csvs.append(_download_csv(session, csv_url, number))
+            total = collection.pages[0].reported_total
+            if number == 1 and total is not None:
+                total_pages = max(1, math.ceil(total / ITEMS_PER_PAGE))
+            number += 1
     return collection
+
+
+def _download_csv(session: _Session, url: str, number: int) -> list[CsvRow] | StructureError:
+    """Download, store and read the CSV of the page just opened in the session.
+
+    Args:
+        session: Session of the city.
+        url: Address of the CSV, the same for every page.
+        number: Page number.
+
+    Returns:
+        The rows, or the error that stopped them; a CSV that fails does not stop the collection.
+    """
+    try:
+        return read_csv(session.download(url, f"CSV of page {number}", f"csv_{number:03d}.csv").content)
+    except httpx.HTTPError as error:
+        return StructureError(f"CSV not downloaded: {error}")
+    except StructureError as error:
+        return error
 
 
 def read_stored(folder: Path, host: str) -> Collection:
@@ -276,89 +383,46 @@ def collect_assesi(
     Returns:
         The pages, the export and the collection failures. The collection stops at the first failure.
     """
-    collection = Collection()
-    own = client is None
-    client = client or httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
-    try:
-        try:
-            robots = _with_retry(partial(_robots, client, host), pause, collection, "robots.txt")
-        except httpx.HTTPError as error:
-            collection.findings.append(Finding(Verdict.ERROR, "robots", f"unreadable robots.txt: {error}"))
+    with _session(host, folder, pause, client) as session:
+        collection = session.collection
+        if not session.read_robots():
             return collection
-        if robots is not None and (delay := robots.crawl_delay(USER_AGENT)) is not None:
-            pause = max(pause, float(delay))
-
-        def allowed(url: str) -> bool:
-            if robots is None or robots.can_fetch(USER_AGENT, url):
-                return True
-            collection.findings.append(Finding(Verdict.ERROR, "robots", f"robots.txt does not allow {url}"))
-            return False
-
-        page_number, total_pages = 1, 1
-        while page_number <= total_pages:
-            url = assesi.listing_url(host, page_number)
-            if not allowed(url):
+        number, total_pages = 1, 1
+        while number <= total_pages:
+            url = assesi.listing_url(host, number)
+            if not session.allowed(url):
                 return collection
-            try:
-                if page_number > 1:
-                    time.sleep(pause)
-                response = _with_retry(partial(_download, client, url), pause, collection, f"page {page_number}")
-                _store(folder, f"page_{page_number:03d}.html", response.content)
-                page = assesi.read_listing(response.text, host, page_number)
-            except httpx.HTTPError as error:
-                collection.findings.append(Finding(Verdict.ERROR, "collection", f"page {page_number}: {error}"))
+            html = session.page(url, number, partial(assesi.read_listing, host=host, page_number=number))
+            if html is None:
                 return collection
-            except StructureError as error:
-                collection.findings.append(Finding(Verdict.ERROR, "structure", f"page {page_number}: {error}"))
-                return collection
-            collection.pages.append(page)
-            if page_number == 1:
-                collection.export = _download_export(client, host, response.text, folder, pause, collection, allowed)
-                if page.reported_total and page.notices:
-                    total_pages = math.ceil(page.reported_total / len(page.notices))
-            page_number += 1
-    finally:
-        if own:
-            client.close()
+            if number == 1:
+                collection.export = _download_export(session, html)
+                first = collection.pages[0]
+                if first.reported_total and first.notices:
+                    total_pages = math.ceil(first.reported_total / len(first.notices))
+            number += 1
     return collection
 
 
-def _download_export(
-    client: httpx.Client,
-    host: str,
-    first_page: str,
-    folder: Path,
-    pause: float,
-    collection: Collection,
-    allowed: Callable[[str], bool],
-) -> list[ExportRow] | StructureError | None:
+def _download_export(session: _Session, first_page: str) -> list[ExportRow] | StructureError | None:
     """Download, store and read the JSON export linked from the first page.
 
     Args:
-        client: HTTP client of the collection.
-        host: Base URL of the site.
+        session: Session of the city.
         first_page: HTML of the first page.
-        folder: Where to store the raw response.
-        pause: Seconds before the request.
-        collection: Collection that counts the request.
-        allowed: robots.txt check, which records the finding when the URL is not allowed.
 
     Returns:
         The export read, the error that stopped it, or ``None`` when the page has no export link.
     """
-    url = assesi.export_link(first_page, host)
+    url = assesi.export_link(first_page, session.host)
     if url is None:
         return None
-    if not allowed(url):
+    if not session.allowed(url):
         return StructureError("export not allowed by robots.txt")
     try:
-        time.sleep(pause)
-        response = _with_retry(partial(_download, client, url), pause, collection, "export")
+        return assesi.read_export(session.download(url, "export", EXPORT_FILE).content)
     except httpx.HTTPError as error:
         return StructureError(f"export not downloaded: {error}")
-    _store(folder, EXPORT_FILE, response.content)
-    try:
-        return assesi.read_export(response.content)
     except StructureError as error:
         return error
 
