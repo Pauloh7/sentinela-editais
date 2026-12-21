@@ -176,3 +176,35 @@ def test_old_result_without_system_does_not_break_the_panel() -> None:
     cross_check["missing"] = [_missing(1, "Pregão - Eletrônico", None)]
     cross_check["missing_competitive"] = 1
     assert "sent to the PNCP by: not reported (1)" in build_panel(_run(cross_check, queried=True))
+
+
+def test_headline_counts_only_the_approved_cities() -> None:
+    """A city that failed a check is left out of the headline, and its findings come open."""
+    run = _run(_cross_check(1, 1, []), queried=True)
+    failed = dict(run["cities"][0], city="Aparecida", verdict="suspicious")
+    failed["findings"] = [{"severity": "suspicious", "rule": "total", "detail": "952 reported, 951 extracted"}]
+    assert "1 of 1 city passed every check" in build_panel(run)
+    run["cities"].append(failed)
+    page = build_panel(run)
+    assert "1 of 2 cities passed every check" in page
+    assert "<details open><summary>1 finding</summary>" in page
+    run["cities"][1] = dict(run["cities"][0], verdict="confirmed_empty")
+    assert "All 2 cities passed every check" in build_panel(run)
+
+
+def test_pncp_total_is_left_out_when_a_city_failed() -> None:
+    """With a failed query in one city, the sum of purchases would be incomplete: the page does not show it."""
+    run = _run(_cross_check(3, 2, []), queried=True)
+    run["cities"][0]["pncp"]["keyless"] = ["x"]
+    page = build_panel(run)
+    assert "<dd>2</dd><dt>of 3 PNCP purchases found on the portals</dt>" in page
+    assert "2 on the portal · 1 no key to match" in page
+    run["cities"].append(dict(run["cities"][0], pncp=_cross_check(0, 0, [CERTIFICATE_FAILURE])))
+    assert "PNCP purchases found on the portals" not in build_panel(run)
+
+
+def test_only_the_published_panel_links_to_the_other_files() -> None:
+    """The panel saved in the run's folder has no notice list beside it, so it does not link to one."""
+    run = _run(None, queried=False)
+    assert "notices.html" not in build_panel(run)
+    assert '<a href="index.html" aria-current=page>Panel</a><a href="notices.html">' in build_panel(run, with_list=True)

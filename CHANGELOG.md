@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The panel gives one line, which opens, to all the cities with no change, instead of one line each.
+- New layout for the panel and the notice list: a navigation bar with every published file, the result of the run in one sentence, one block per city, a bar with the PNCP purchases found, light and dark colors, and rows that fit a phone. The pages still make no outside request.
 - The panel says "matched by a looser key" instead of "matched with process lacking the year": the looser keys are no longer only about the year.
 - [The coverage report](docs/pncp-coverage.md) is now about the 37 cities, on Dec 21, 2026.
 

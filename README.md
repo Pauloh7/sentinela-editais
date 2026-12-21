@@ -1,20 +1,34 @@
+<div align="center">
+
 # sentinela-editais
+
+**A scraper for public procurement notices from Brazilian city halls that only says “it worked” when it can prove it.**
 
 [![CI](https://github.com/Pauloh7/sentinela-editais/actions/workflows/ci.yml/badge.svg)](https://github.com/Pauloh7/sentinela-editais/actions/workflows/ci.yml)
 [![Daily collection](https://github.com/Pauloh7/sentinela-editais/actions/workflows/collect.yml/badge.svg)](https://github.com/Pauloh7/sentinela-editais/actions/workflows/collect.yml)
 
-A scraper for public procurement notices from Brazilian city halls that only says "it worked" when it can prove it.
+<a href="https://pauloh7.github.io/sentinela-editais/"><img src="https://img.shields.io/badge/live-panel-0b5d63?style=for-the-badge" alt="live: panel"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/notices.html"><img src="https://img.shields.io/badge/browse-all%20notices-0b5d63?style=for-the-badge" alt="browse: all notices"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/notices.csv"><img src="https://img.shields.io/badge/data-CSV-55606a?style=for-the-badge" alt="data: CSV"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/notices.parquet"><img src="https://img.shields.io/badge/data-Parquet-55606a?style=for-the-badge" alt="data: Parquet"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/feed.xml"><img src="https://img.shields.io/badge/feed-Atom-55606a?style=for-the-badge" alt="feed: Atom"></a>
 
-*Leia em português: [README.pt-BR.md](README.pt-BR.md).*
+*Leia em português: [README.pt-BR.md](README.pt-BR.md)*
 
-**Live, updated every day:** [panel](https://pauloh7.github.io/sentinela-editais/) (what changed since the last collection and the health of each city) · [every notice](https://pauloh7.github.io/sentinela-editais/notices.html), with filters · [CSV](https://pauloh7.github.io/sentinela-editais/notices.csv) · [Parquet](https://pauloh7.github.io/sentinela-editais/notices.parquet) (typed, with [JSON Schemas](https://pauloh7.github.io/sentinela-editais/schemas/result.schema.json)) · [feed of what changed](https://pauloh7.github.io/sentinela-editais/feed.xml) (Atom).
+<a href="https://pauloh7.github.io/sentinela-editais/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png"><img src="docs/panel.png" width="100%" alt="Panel: how many cities passed every check, one block per city, the totals of the run and what changed since the last approved collection"></picture></a>
 
-<p>
-<img src="docs/panel.png" width="49%" alt="Panel: what changed in each city since the last approved collection, then each city's verdict, totals and PNCP cross-check">
-<img src="docs/list.png" width="49%" alt="List of every notice, newest first, with search and filters by city, procurement method and status">
-</p>
+</div>
 
-*Panel and notice list of run `20261221T111628` (Dec 21, 2026 at 11:16, Brasília time), with 37 cities and 33,864 notices. The panel was built from the run's `result.json` by the code of this repository; the list is the page as published.*
+**Published after each collection:** the [panel](https://pauloh7.github.io/sentinela-editais/) (what changed and the health of each city), [every notice](https://pauloh7.github.io/sentinela-editais/notices.html) with search and filters, a [CSV](https://pauloh7.github.io/sentinela-editais/notices.csv), a typed [Parquet file](https://pauloh7.github.io/sentinela-editais/notices.parquet) with [JSON Schemas](https://pauloh7.github.io/sentinela-editais/schemas/result.schema.json), and a [feed of what changed](https://pauloh7.github.io/sentinela-editais/feed.xml) (Atom).
+
+<details>
+<summary>See the notice list</summary>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/list-dark.png"><img src="docs/list.png" alt="List of every notice, newest first, with search and filters by city, procurement method and status"></picture>
+
+</details>
+
+*The images are the pages built from run `20261221T132843` (Dec 21, 2026 at 13:28, Brasília time) by the code of this repository: 37 cities and 33,865 notices.*
 
 Most scrapers fail silently: the site changes a CSS class, the pagination or the wording of a message, and the code keeps running, only returning less data, or none. This project collects the procurement notices (*editais de licitação*) of city halls that use two portal vendors (Instar Tecnologia and Assesi) and checks every run in three independent ways: the HTML listing, the export the portal itself offers (a CSV per page on Instar, a JSON of the whole list on Assesi), and the PNCP (Portal Nacional de Contratações Públicas, Brazil's national public procurement portal).
 

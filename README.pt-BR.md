@@ -1,17 +1,34 @@
+<div align="center">
+
 # sentinela-editais
 
-Raspador de editais de licitação de portais municipais que só diz "deu certo" quando consegue provar.
+**Raspador de editais de licitação de portais municipais que só diz “deu certo” quando consegue provar.**
 
-*Read in English: [README.md](README.md).*
+[![CI](https://github.com/Pauloh7/sentinela-editais/actions/workflows/ci.yml/badge.svg)](https://github.com/Pauloh7/sentinela-editais/actions/workflows/ci.yml)
+[![Coleta diária](https://github.com/Pauloh7/sentinela-editais/actions/workflows/collect.yml/badge.svg)](https://github.com/Pauloh7/sentinela-editais/actions/workflows/collect.yml)
 
-**No ar, atualizado todo dia:** [painel](https://pauloh7.github.io/sentinela-editais/) (novidades desde a última coleta e saúde de cada cidade) · [todos os editais](https://pauloh7.github.io/sentinela-editais/notices.html), com filtros · [CSV](https://pauloh7.github.io/sentinela-editais/notices.csv) · [Parquet](https://pauloh7.github.io/sentinela-editais/notices.parquet) (com tipos e [JSON Schemas](https://pauloh7.github.io/sentinela-editais/schemas/result.schema.json)) · [feed das novidades](https://pauloh7.github.io/sentinela-editais/feed.xml) (Atom).
+<a href="https://pauloh7.github.io/sentinela-editais/"><img src="https://img.shields.io/badge/no%20ar-painel-0b5d63?style=for-the-badge" alt="no ar: painel"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/notices.html"><img src="https://img.shields.io/badge/ver-todos%20os%20editais-0b5d63?style=for-the-badge" alt="ver: todos os editais"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/notices.csv"><img src="https://img.shields.io/badge/dados-CSV-55606a?style=for-the-badge" alt="dados: CSV"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/notices.parquet"><img src="https://img.shields.io/badge/dados-Parquet-55606a?style=for-the-badge" alt="dados: Parquet"></a>
+<a href="https://pauloh7.github.io/sentinela-editais/feed.xml"><img src="https://img.shields.io/badge/feed-Atom-55606a?style=for-the-badge" alt="feed: Atom"></a>
 
-<p>
-<img src="docs/panel.png" width="49%" alt="Painel: novidades de cada cidade desde a última coleta aprovada, depois o veredito, os totais e o cruzamento com o PNCP de cada cidade">
-<img src="docs/list.png" width="49%" alt="Lista de todos os editais, do mais recente ao mais antigo, com busca e filtros por cidade, modalidade e situação">
-</p>
+*Read in English: [README.md](README.md)*
 
-*Painel e lista de editais da execução `20261221T111628` (21/12/2026 às 11h16, horário de Brasília), com 37 cidades e 33.864 editais. O painel foi montado a partir do `result.json` da execução com o código deste repositório; a lista é a página como publicada.*
+<a href="https://pauloh7.github.io/sentinela-editais/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/panel-dark.png"><img src="docs/panel.png" width="100%" alt="Painel: quantas cidades passaram em todas as checagens, um bloco por cidade, os totais da coleta e o que mudou desde a última coleta aprovada"></picture></a>
+
+</div>
+
+**Publicado depois de cada coleta:** o [painel](https://pauloh7.github.io/sentinela-editais/) (o que mudou e a saúde de cada cidade), [todos os editais](https://pauloh7.github.io/sentinela-editais/notices.html) com busca e filtros, um [CSV](https://pauloh7.github.io/sentinela-editais/notices.csv), um [Parquet](https://pauloh7.github.io/sentinela-editais/notices.parquet) com tipos e [JSON Schemas](https://pauloh7.github.io/sentinela-editais/schemas/result.schema.json), e um [feed das novidades](https://pauloh7.github.io/sentinela-editais/feed.xml) (Atom).
+
+<details>
+<summary>Ver a lista de editais</summary>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/list-dark.png"><img src="docs/list.png" alt="Lista de todos os editais, do mais recente ao mais antigo, com busca e filtros por cidade, modalidade e situação"></picture>
+
+</details>
+
+*As imagens são as páginas montadas com a execução `20261221T132843` (21/12/2026 às 13h28, horário de Brasília) pelo código deste repositório: 37 cidades e 33.865 editais.*
 
 Quase todo raspador falha em silêncio: o site muda uma classe CSS, a paginação ou o texto de uma mensagem, e o código continua rodando, só que devolve menos dados, ou nada. Este projeto coleta os editais de prefeituras que usam dois fornecedores de portal (Instar Tecnologia e Assesi) e confere cada execução por três caminhos independentes: a listagem em HTML, a exportação que o próprio portal oferece (um CSV por página na Instar, um JSON da lista inteira na Assesi) e o PNCP (Portal Nacional de Contratações Públicas).
 

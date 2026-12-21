@@ -90,7 +90,7 @@ def test_list_has_every_notice_with_link_and_escapes_the_script_end(tmp_path: Pa
     assert rows[1]["number"] == "Dispensa 8.2026"
     assert rows[1]["subject"] == "Dispensa 8.2026"
     assert rows[1]["url"] is None
-    assert "2 notices from the last approved collection" in page
+    assert "<h1>2 procurement notices</h1>" in page
     with (tmp_path / "site" / "notices.csv").open(encoding="utf-8-sig", newline="") as path:
         table = list(csv.DictReader(path))
     assert list(table[0]) == list(CSV_COLUMNS)
