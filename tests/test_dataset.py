@@ -101,14 +101,16 @@ def test_parquet_has_typed_columns(run_dir: Path, tmp_path: Path) -> None:
         ("25/08/2026", datetime(2026, 8, 25, tzinfo=TIMEZONE)),
         ("", None),
         (None, None),
+        ("00/00/2013", None),
+        ("09/00/0000 às 20h00", None),
     ],
 )
 def test_portal_dates(text: str | None, expected: datetime | None) -> None:
-    """The two date formats of the portals, and no date."""
+    """The two date formats of the portals, no date, and dates not filled in (seen in Itápolis and Taiobeiras)."""
     assert dataset.portal_datetime(text) == expected
 
 
-@pytest.mark.parametrize("text", ["2026-08-25", "25/8/2026", "31/02/2026", "25/08/2026 16:30"])
+@pytest.mark.parametrize("text", ["2026-08-25", "25/8/2026", "31/02/2026", "25/08/2026 16:30", "COVID-19"])
 def test_unknown_date_stops_the_export(text: str) -> None:
     """A date in another format, or one that does not exist, is never written as null."""
     with pytest.raises(ValueError):

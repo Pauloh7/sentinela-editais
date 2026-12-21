@@ -66,8 +66,14 @@ jobs:
           mkdir -p site
           cp data/panel.html site/index.html
           sentinela list cities.yaml data site
-          sentinela dataset cities.yaml data site
           sentinela feed data site
+
+      # A value it cannot type stops the export. The panel and the list are still published, and the run ends red.
+      - name: Typed dataset
+        id: dataset
+        continue-on-error: true
+        run: sentinela dataset cities.yaml data site
+
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -77,6 +83,12 @@ jobs:
 
       - name: Every city proven
         run: python scripts/check_verdicts.py "${{ steps.collect.outputs.folder }}result.json"
+
+      - name: Dataset exported
+        if: always() && steps.dataset.outcome == 'failure'
+        run: |
+          echo "::error::the typed dataset was not exported; see the step Typed dataset"
+          exit 1
 
       - name: Cost of the latest runs
         if: always() && steps.collect.outputs.folder != ''

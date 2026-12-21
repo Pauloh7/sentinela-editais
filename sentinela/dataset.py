@@ -51,6 +51,9 @@ COLUMNS: tuple[tuple[str, str], ...] = (
 def portal_datetime(text: str | None) -> datetime | None:
     """Convert a portal date to a datetime in Brasília time.
 
+    A day, month or year of zeros ("00/00/2013", "09/00/0000") is how the portals show a date that was not filled in:
+    it becomes no date here, and the CSV keeps the text.
+
     Args:
         text: ``dd/mm/yyyy`` or ``dd/mm/yyyy às HHhMM``; empty or ``None`` for no date.
 
@@ -58,7 +61,7 @@ def portal_datetime(text: str | None) -> datetime | None:
         The datetime, or ``None`` for no date.
 
     Raises:
-        ValueError: If the text is in another format.
+        ValueError: If the text is in another format, or is a date that does not exist, such as 31/02.
     """
     if not text:
         return None
@@ -66,6 +69,8 @@ def portal_datetime(text: str | None) -> datetime | None:
     if found is None:
         raise ValueError(f"date in an unknown format: {text!r}")
     day, month, year, hour, minute = found.groups()
+    if 0 in (int(day), int(month), int(year)):
+        return None
     return datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0), tzinfo=TIMEZONE)
 
 

@@ -58,6 +58,7 @@ _FIXED_CSV_COLUMNS = len(CSV_HEADER) - 2
 _DETAIL_LINK = re.compile(r"^/portal/editais/0/1/(\d+)/?$")
 _ANY_DETAIL_LINK = re.compile(r"^(?:https?://[^/]+)?/portal/editais/0/1/(\d+)/?$")
 _ITEM_ID = re.compile(r"^ed(\d+)$")
+_UPDATE = re.compile(r"Atualizado em: (\d{2}/\d{2}/\d{4} às \d{2}h\d{2})")
 _CSV_DATE = re.compile(r"^\d{2}/\d{2}/\d{4}")
 _CSV_SHAPES: dict[str, re.Pattern[str]] = {
     "procurement_number": re.compile(r"^(\d+(/\d+)?)?$"),
@@ -128,6 +129,26 @@ def _read_fields(item: Selector) -> tuple[dict[str, str], list[str]]:
     return fields, problems
 
 
+def _read_update(item: Selector) -> tuple[str | None, list[str]]:
+    """Read the update date of a listing item.
+
+    The portal gives the block of the notice's tags ("COVID-19", "SAÚDE") the same class as the block of the date,
+    and puts it first. The tags are recognized by their own class, and any other text is a problem.
+
+    Args:
+        item: The ``div.ed_edital``.
+
+    Returns:
+        The date as shown (or ``None`` if the item has none) and the problems found.
+    """
+    texts = [_text(block) for block in item.css(".ed_atualizacao_edital") if not block.css(".ed_tags")]
+    dates = [found.group(1) for text in texts if (found := _UPDATE.fullmatch(text))]
+    problems = [f"update date in an unknown format: {text[:80]!r}" for text in texts if not _UPDATE.fullmatch(text)]
+    if len(dates) > 1:
+        problems.append(f"{len(dates)} update dates")
+    return (dates[0] if len(dates) == 1 else None), problems
+
+
 def _read_item(item: Selector) -> tuple[Notice | None, list[str]]:
     """Read a listing item.
 
@@ -160,10 +181,8 @@ def _read_item(item: Selector) -> tuple[Notice | None, list[str]]:
     fields, field_problems = _read_fields(item)
     problems.extend(f"ed{portal_id}: {p}" for p in field_problems)
 
-    update = item.css(".ed_atualizacao_edital")
-    updated_at = None
-    if update:
-        updated_at = re.sub(r"^Atualizado em:\s*", "", _text(update[0]))
+    updated_at, update_problems = _read_update(item)
+    problems.extend(f"ed{portal_id}: {p}" for p in update_problems)
 
     notice = Notice(
         portal_id=portal_id,
