@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sentinela-editais"
-version = "0.2.0"
+version = "0.3.0"
 description = "Scraper for procurement notices from Brazilian city halls (Instar and Assesi portals) that only says it worked when it can prove it."
 readme = "README.md"
 license = "MIT"
