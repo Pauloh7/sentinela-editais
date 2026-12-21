@@ -41,7 +41,7 @@ python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt -e .
 sentinela collect cities.yaml data                     # todas as cidades
 sentinela collect cities.yaml data --city Andradina --no-pncp
 sentinela reverify data/runs/<data-hora> data          # regras atuais, sem rede
-sentinela list cities.yaml data site                   # todos os editais (site/notices.html e .csv)
+sentinela list cities.yaml data site                   # todos os editais (site/notices.html, .js e .csv)
 sentinela dataset cities.yaml data site                # site/notices.parquet e os JSON Schemas
 sentinela feed data site                               # feed das novidades (site/feed.xml)
 sentinela coverage data/runs/<data-hora>/result.json   # contratações do PNCP achadas em cada portal

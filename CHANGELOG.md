@@ -4,10 +4,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Changed
 
 - The panel gives one line, which opens, to all the cities with no change, instead of one line each.
 - New layout for the panel and the notice list: a navigation bar with every published file, the result of the run in one sentence, one block per city, a bar with the PNCP purchases found, light and dark colors, and rows that fit a phone. The pages still make no outside request.
+- The notice list opens with the 100 newest notices, 48 KB instead of 11.8 MB. The full list is in `notices.js`, next to the page (1.4 MB compressed), and is asked for on the first search, filter or "Show more". If it does not load, or is from another collection, the page says so instead of showing no result.
+- No function above a cyclomatic complexity of 10, checked in CI.
 - The panel says "matched by a looser key" instead of "matched with process lacking the year": the looser keys are no longer only about the year.
 - [The coverage report](docs/pncp-coverage.md) is now about the 37 cities, on Dec 21, 2026.
 
@@ -58,6 +62,7 @@ The first version: Instar portals, verified by the HTML listing, the CSV of each
 - Up to four portals at a time, never two on the same server; robots.txt and a pause between requests.
 - `candidates` to find and test new cities from Querido Diário.
 
-[Unreleased]: https://github.com/Pauloh7/sentinela-editais/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Pauloh7/sentinela-editais/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Pauloh7/sentinela-editais/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Pauloh7/sentinela-editais/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Pauloh7/sentinela-editais/releases/tag/v0.1.0

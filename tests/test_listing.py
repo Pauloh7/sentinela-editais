@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from sentinela.changes import save_baseline
-from sentinela.listing import COLUMNS, CSV_COLUMNS, build_list, iso_date
+from sentinela.listing import COLUMNS, CSV_COLUMNS, FIRST_NOTICES, build_list, iso_date
 
 
 @pytest.mark.parametrize(
@@ -45,6 +45,22 @@ def _page_data(page: str) -> dict[str, Any]:
     return content
 
 
+def _full_list(site: Path) -> tuple[str, list[list[Any]]]:
+    """Reads the script with the full list the way the page receives it.
+
+    Args:
+        site: Folder of the built site.
+
+    Returns:
+        The version of the file and the rows, in the order of the file.
+    """
+    call = re.fullmatch(
+        r'receiveNotices\("(\w+)", (.*)\);\n', (site / "notices.js").read_text(encoding="utf-8"), re.DOTALL
+    )
+    assert call is not None
+    return call.group(1), [list(row) for row in zip(*json.loads(call.group(2)), strict=True)]
+
+
 def test_list_has_every_notice_with_link_and_escapes_the_script_end(tmp_path: Path) -> None:
     """Every notice of the baseline goes into the page; text with ``</script>`` does not close the data block."""
     cities = tmp_path / "cities.yaml"
@@ -75,21 +91,27 @@ def test_list_has_every_notice_with_link_and_escapes_the_script_end(tmp_path: Pa
     content = _page_data(page)
     assert content["columns"] == list(COLUMNS)
     assert content["baseline"] == {"A": "e1", "B": "e1"}
+    assert content["values"] == {
+        "city": ["A", "B"],
+        "method": ["Pregão", "Dispensa"],
+        "status": ["Aberto", "Concluído"],
+    }
+    assert content["links"] == ["https://a.sp.gov.br/portal/editais/0/1/{id}/", None]
     rows = [dict(zip(COLUMNS, row, strict=True)) for row in content["notices"]]
     assert rows[0] == {
-        "city": "A",
+        "city": 0,
         "number": "7/2026",
-        "method": "Pregão",
-        "status": "Aberto",
+        "method": 0,
+        "status": 0,
         "subject": "Objeto </script><b>x</b>",
         "posted": "2026-12-01 10:00",
         "opening": None,
-        "updated_on": "2026-12-02 08:00",
-        "url": "https://a.sp.gov.br/portal/editais/0/1/7/",
+        "portal_id": 7,
+        "updated_on": None,
     }
     assert rows[1]["number"] == "Dispensa 8.2026"
     assert rows[1]["subject"] == "Dispensa 8.2026"
-    assert rows[1]["url"] is None
+    assert _full_list(tmp_path / "site") == (content["version"], content["notices"])
     assert "<h1>2 procurement notices</h1>" in page
     with (tmp_path / "site" / "notices.csv").open(encoding="utf-8-sig", newline="") as path:
         table = list(csv.DictReader(path))
@@ -106,3 +128,25 @@ def test_list_without_baseline_is_an_error(tmp_path: Path) -> None:
     cities.write_text("cities: []\n", encoding="utf-8")
     with pytest.raises(FileNotFoundError):
         build_list(cities, tmp_path / "data", tmp_path / "site")
+
+
+def test_page_carries_only_the_newest_notices_and_the_file_carries_all(tmp_path: Path) -> None:
+    """The page has the newest notices of every city and says how many there are; the file next to it has them all."""
+    cities = tmp_path / "cities.yaml"
+    cities.write_text("cities: []\n", encoding="utf-8")
+
+    def notice(city: str, number: int, posted: str | None, updated: str | None = None) -> dict[str, Any]:
+        fields = {"Postagem": posted} if posted else {}
+        return {"city": city, "portal_id": number, "title": str(number), "fields": fields, "updated_at": updated}
+
+    old = [notice("A", i, f"01/01/{1900 + i}") for i in range(FIRST_NOTICES)]
+    new = [notice("B", 500, None), notice("B", 501, None, "02/12/2026 às 08h00"), notice("B", 502, "03/12/2026")]
+    data = tmp_path / "data"
+    save_baseline(data, ["A", "B"], {"A": "ok", "B": "ok"}, {"A": old, "B": new}, "e1")
+    content = _page_data(build_list(cities, data, tmp_path / "site").read_text(encoding="utf-8"))
+    version, rows = _full_list(tmp_path / "site")
+    portal_id = COLUMNS.index("portal_id")
+    shown = [row[portal_id] for row in content["notices"]]
+    assert shown == [502, 501, *range(99, 1, -1)], "newest first; the update date stands in for a missing posting date"
+    assert (content["total"], content["version"]) == (len(old) + len(new), version)
+    assert sorted(row[portal_id] for row in rows) == [*range(FIRST_NOTICES), 500, 501, 502]
