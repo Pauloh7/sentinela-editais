@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/). The command line, the files a run writes (`result.json`, `notices.jsonl`, the baselines) and their [JSON Schemas](sentinela/schemas/) are the public interface.
 
-## [0.2.0] - unreleased
+## [0.2.0] - 2026-12-21
 
 ### Added
 
@@ -28,17 +28,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `reverify` listed the "no page read" finding twice.
 - The update date of a tagged Instar notice was read from its tag ("COVID-19"): 56 notices of Salinas and Itápolis in the run of Dec 21, 2026. The date is now also checked against the CSV.
-- A date the portal shows with zeros ("00/00/2013") becomes no date in the Parquet file, and a failed export no longer keeps the panel and the list from being published.
+- A date the portal shows with zeros ("00/00/2013") or with a year outside 1990–2100 ("31/12/9999") becomes no date in the Parquet file, and a failed export no longer keeps the panel and the list from being published.
 
 ## [0.1.0] - 2026-12-20
 
 The first version: Instar portals, verified by the HTML listing, the CSV of each page and the PNCP.
 
 - Four verdicts from positive evidence (`ok`, `confirmed_empty`, `suspicious`, `error`), with raw responses stored for `reverify`.
-- Daily collection on GitHub Actions for 32 city halls, a public panel, a list of every notice with filters, a CSV and an Atom feed of what changed.
+- A collection workflow on GitHub Actions for 32 city halls, a public panel, a list of every notice with filters, a CSV and an Atom feed of what changed.
 - What changed since each city's last approved collection, with baselines on the `dados` branch.
 - Up to four portals at a time, never two on the same server; robots.txt and a pause between requests.
 - `candidates` to find and test new cities from Querido Diário.
 
-[0.2.0]: https://github.com/Pauloh7/sentinela-editais/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/Pauloh7/sentinela-editais/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Pauloh7/sentinela-editais/releases/tag/v0.1.0

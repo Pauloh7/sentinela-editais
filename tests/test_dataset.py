@@ -103,10 +103,14 @@ def test_parquet_has_typed_columns(run_dir: Path, tmp_path: Path) -> None:
         (None, None),
         ("00/00/2013", None),
         ("09/00/0000 às 20h00", None),
+        ("31/12/9999 às 23h59", None),
+        ("30/03/0820 às 09h00", None),
+        ("07/12/2202 às 08h30", None),
+        ("31/12/2099 às 23h59", datetime(2099, 12, 31, 23, 59, tzinfo=TIMEZONE)),
     ],
 )
 def test_portal_dates(text: str | None, expected: datetime | None) -> None:
-    """The two date formats of the portals, no date, and dates not filled in (seen in Itápolis and Taiobeiras)."""
+    """The two date formats of the portals, no date, and texts seen on portals that are not a usable date."""
     assert dataset.portal_datetime(text) == expected
 
 

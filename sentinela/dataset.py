@@ -25,6 +25,8 @@ PARQUET_FILE = "notices.parquet"
 SCHEMAS = Path(__file__).parent / "schemas"
 """JSON Schemas of ``result.json`` and of each line of ``notices.jsonl``, shipped with the package."""
 _DATE = re.compile(r"^(\d{2})/(\d{2})/(\d{4})(?: às (\d{2})h(\d{2}))?$")
+_YEARS = range(1990, 2101)
+"""Years kept as a date. Outside them the portals only had typing errors (0201, 0820, 2202) and "no deadline" (9999)."""
 _MONEY = re.compile(r"^R\$ (\d{1,3}(?:\.\d{3})*),(\d{2})$")
 COLUMNS: tuple[tuple[str, str], ...] = (
     ("city", "string"),
@@ -51,8 +53,9 @@ COLUMNS: tuple[tuple[str, str], ...] = (
 def portal_datetime(text: str | None) -> datetime | None:
     """Convert a portal date to a datetime in Brasília time.
 
-    A day, month or year of zeros ("00/00/2013", "09/00/0000") is how the portals show a date that was not filled in:
-    it becomes no date here, and the CSV keeps the text.
+    A day, month or year of zeros ("00/00/2013", "09/00/0000") is how the portals show a date that was not filled in,
+    and a year outside ``_YEARS`` is a typing error or a stand-in for no deadline ("31/12/9999 às 23h59", which is past
+    the last date Python can represent in UTC). Both become no date here, and the CSV keeps the text.
 
     Args:
         text: ``dd/mm/yyyy`` or ``dd/mm/yyyy às HHhMM``; empty or ``None`` for no date.
@@ -69,7 +72,7 @@ def portal_datetime(text: str | None) -> datetime | None:
     if found is None:
         raise ValueError(f"date in an unknown format: {text!r}")
     day, month, year, hour, minute = found.groups()
-    if 0 in (int(day), int(month), int(year)):
+    if 0 in (int(day), int(month)) or int(year) not in _YEARS:
         return None
     return datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0), tzinfo=TIMEZONE)
 
