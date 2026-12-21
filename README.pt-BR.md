@@ -78,7 +78,7 @@ Uma nota (gravidade `ok`) aparece no relatório sem piorar o veredito. Existem d
 - [Design](docs/design.pt-BR.md): objetivos, arquitetura, as decisões e o custo de cada uma, modos de falha e escala.
 - [Regras](docs/rules.pt-BR.md): total e paginação, as duas contagens por página, o CSV como segunda leitura, o contrato de cada edital, estrutura, robots.txt e a carga nos portais e no PNCP.
 - [O PNCP como terceira fonte](docs/pncp.pt-BR.md): como as compras são casadas com os editais em cada portal, os registros guardados entre execuções e como a API se comporta.
-- [Quanto do PNCP cada portal lista](docs/pncp-coverage.pt-BR.md): a execução de 20/12/2026, cidade por cidade.
+- [Quanto do PNCP cada portal lista](docs/pncp-coverage.pt-BR.md): 37 cidades em 21/12/2026, e o que os portais têm de cada contratação com disputa não achada.
 - [Teste de mutação](docs/mutation-testing.pt-BR.md): o que pega cada mudança numa página ou CSV real (a tabela é conferida pelo CI).
 - [Cidades novas](docs/new-cities.pt-BR.md): como achar portais Instar pelo Querido Diário e testá-los, com os resultados de 20/12/2026.
 - [Execução de 19/12/2026](docs/run-2026-12-19.pt-BR.md): a primeira execução completa, o que ela pegou e o que o PNCP mostrou.

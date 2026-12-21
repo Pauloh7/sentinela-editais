@@ -7,6 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The panel gives one line, which opens, to all the cities with no change, instead of one line each.
+- The panel says "matched by a looser key" instead of "matched with process lacking the year": the looser keys are no longer only about the year.
+- [The coverage report](docs/pncp-coverage.md) is now about the 37 cities, on Dec 21, 2026.
+
+### Added
+
+- `scripts/recheck_pncp.py`: applies the current PNCP rules to a run already published, without the network, and measures the subject pattern (`--measure`).
+
+### Fixed
+
+- PNCP cross-check of Instar cities: purchase numbers in other forms (`PCE 87`, `139 | Processo 8271`, `045/26`), numbers swapped with the year, and a single number in common backed by the subject and the date. On run `20261221T111628`, purchases found go from 305 to 453, and competitive ones not found from 125 to 63 ([report](docs/pncp-coverage.md)).
+- A process that only repeats the purchase number no longer matches an old notice about something else (Iepê, purchases 28 and 31), nor does the process alone (Costa Rica, purchase 201; Itápolis, 52 and 54).
 
 ## [0.2.0] - 2026-12-21
 
