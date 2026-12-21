@@ -14,7 +14,7 @@
 
 **Message.** The text next to the total must agree with it: "Nenhum edital foi encontrado" (0), "edital encontrado" (1) or "editais encontrados" (2 or more).
 
-**Second reading: the portal's CSV.** The "CSV" button exports the last listing opened in the session. After each page, the scraper downloads the CSV in the same session and compares it row by row: title and description, bid, notice and process numbers, posting date, opening date, procurement type and status. The estimated and awarded values only exist in the CSV, and are copied to the notice only when the whole row matched. The portal's CSV has three traps, all seen in real data:
+**Second reading: the portal's CSV.** The "CSV" button exports the last listing opened in the session. After each page, the scraper downloads the CSV in the same session and compares it row by row: title and description, bid, notice and process numbers, posting date, opening date, update date, procurement type and status. The estimated and awarded values only exist in the CSV, and are copied to the notice only when the whole row matched. The portal's CSV has three traps, all seen in real data:
 
 - it does not quote fields, and the title or the description may contain `;` (41 of the 50 rows on page 1 of Andradina);
 - the description may contain a line break, which splits the record over several physical lines;
@@ -26,6 +26,7 @@ So the 11 rightmost columns are read by position from the end, the record is reb
 
 - Title, posting date, procurement type and status are required.
 - Dates only as `dd/mm/yyyy` or `dd/mm/yyyy às HHhMM`.
+- The update date is read only from a block that says "Atualizado em:". The portal gives the block of the notice's tags ("COVID-19", "SAÚDE") the same class, so a block is skipped only when it has the tags' own class; any other text is an error.
 - A label present with no value is an error, unless the CSV confirms the portal left the field empty (then it becomes a note).
 - The list of statuses is positive: only what was seen on the portal is in it. A status outside the list is not forced into any category and makes the city `suspicious`. `-` is the portal's own "no status".
 

@@ -191,6 +191,7 @@ def _differences(notice: Notice, line: CsvRow) -> list[str]:
         "opening": (notice.fields.get("Realização", ""), line.opening),
         "method": (notice.fields.get("Modalidade", ""), line.method),
         "status": (notice.status or "", line.status),
+        "update date": (notice.updated_at or "", line.updated_at),
     }
     for label, name, from_csv in (
         ("Valor Estimado", "estimated value", line.estimated_value),

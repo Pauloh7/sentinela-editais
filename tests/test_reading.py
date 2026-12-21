@@ -144,3 +144,43 @@ def test_statuses_seen_on_2026_12_20_are_known(status: str) -> None:
     page = read_page(read_fixture("andradina_p1.html"), "", 1)
     notice = dataclasses.replace(page.notices[0], status=status)
     assert notice_violations(notice) == []
+
+
+def test_update_date_is_read_behind_the_tags() -> None:
+    """Page 23 of Salinas has notices tagged "COVID-19", in a block with the class of the date and before it."""
+    html = read_fixture("salinas_p23.html")
+    page = read_page(html, "", 23)
+    assert html.count('class="ed_tags"') > 0
+    assert page.problems == []
+    assert {n.portal_id: n.updated_at for n in page.notices}[1273] == "08/04/2021 às 13h44"
+    assert _compare_csv(page, read_csv(read_fixture_bytes("salinas_p23.csv"))) == []
+
+
+@pytest.mark.parametrize(
+    ("original", "mutated", "problem"),
+    [
+        ("Atualizado em: 08/04/2021 às 13h44", "COVID-19", "update date in an unknown format: 'COVID-19'"),
+        ("Atualizado em: 08/04/2021 às 13h44", "", "update date in an unknown format: ''"),
+        ('<span class="ed_tags">', '<span class="tags">', "update date in an unknown format: 'COVID-19'"),
+        (
+            "Atualizado em: 08/04/2021 às 13h44</div>",
+            "Atualizado em: 08/04/2021 às 13h44</div>"
+            '<div class="ed_atualizacao_edital sw_lato">Atualizado em: 09/04/2021 às 13h44</div>',
+            "2 update dates",
+        ),
+    ],
+)
+def test_block_that_is_neither_tag_nor_date_is_a_problem(original: str, mutated: str, problem: str) -> None:
+    """Only a block with ``ed_tags`` is skipped, and an item has one date at most."""
+    html = read_fixture("salinas_p23.html")
+    assert original in html
+    page = read_page(html.replace(original, mutated), "", 23)
+    assert any(problem in found for found in page.problems), page.problems
+
+
+def test_update_date_different_from_the_csv_is_an_error() -> None:
+    """The date on the page is checked against the CSV of the same session."""
+    html = read_fixture("salinas_p23.html").replace("08/04/2021 às 13h44", "09/04/2021 às 13h44")
+    findings = _compare_csv(read_page(html, "", 23), read_csv(read_fixture_bytes("salinas_p23.csv")))
+    assert [f.severity for f in findings] == [Verdict.ERROR]
+    assert "update date" in findings[0].detail

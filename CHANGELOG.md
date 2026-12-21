@@ -27,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - `reverify` listed the "no page read" finding twice.
+- The update date of a tagged Instar notice was read from its tag ("COVID-19"): 56 notices of Salinas and Itápolis in the run of Dec 21, 2026. The date is now also checked against the CSV.
+- A date the portal shows with zeros ("00/00/2013") becomes no date in the Parquet file, and a failed export no longer keeps the panel and the list from being published.
 
 ## [0.1.0] - 2026-12-20
 

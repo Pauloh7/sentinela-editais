@@ -14,7 +14,7 @@
 
 **Mensagem.** O texto ao lado do total precisa combinar com ele: "Nenhum edital foi encontrado" (0), "edital encontrado" (1) ou "editais encontrados" (2 ou mais).
 
-**Segunda leitura: o CSV do portal.** O botão "CSV" exporta a última listagem aberta na sessão. Depois de cada página, o raspador baixa o CSV na mesma sessão e compara linha a linha: título e descrição, nº da licitação, do edital e do processo, postagem, realização, modalidade e situação. Os valores estimado e homologado só existem no CSV, e só são copiados para o edital quando a linha inteira bateu. O CSV do portal tem três armadilhas, todas vistas em dados reais:
+**Segunda leitura: o CSV do portal.** O botão "CSV" exporta a última listagem aberta na sessão. Depois de cada página, o raspador baixa o CSV na mesma sessão e compara linha a linha: título e descrição, nº da licitação, do edital e do processo, postagem, realização, atualização, modalidade e situação. Os valores estimado e homologado só existem no CSV, e só são copiados para o edital quando a linha inteira bateu. O CSV do portal tem três armadilhas, todas vistas em dados reais:
 
 - não usa aspas, e o título ou a descrição podem conter `;` (41 das 50 linhas da página 1 de Andradina);
 - a descrição pode conter quebra de linha, o que parte o registro em várias linhas físicas;
@@ -26,6 +26,7 @@ Por isso as 11 colunas da direita são lidas pela posição a partir do fim, o r
 
 - Título, postagem, modalidade e situação são obrigatórios.
 - Datas só nos formatos `dd/mm/aaaa` ou `dd/mm/aaaa às HHhMM`.
+- A data de atualização só é lida do bloco que diz "Atualizado em:". O portal dá a mesma classe ao bloco das etiquetas do edital ("COVID-19", "SAÚDE"), então um bloco só é pulado quando tem a classe própria das etiquetas; qualquer outro texto é erro.
 - Rótulo presente sem valor é erro, salvo quando o CSV confirma que o portal deixou o campo vazio (vira nota).
 - A lista de situações é positiva: só entra o que foi visto no portal. Situação fora dela não é encaixada em nenhuma categoria e vira `suspicious`. `-` é o "sem situação" do próprio portal.
 
