@@ -182,6 +182,9 @@ def _list(title: str, items: list[str]) -> str:
 def changes_section(run: dict[str, Any]) -> str:
     """Panel section with what changed in each city since its last approved collection.
 
+    The cities compared with no difference at all share one line at the end, which opens to list them. A city that was
+    not compared keeps its own line, with the reason.
+
     Args:
         run: Content of ``result.json``.
 
@@ -189,6 +192,7 @@ def changes_section(run: dict[str, Any]) -> str:
         The section's HTML, or an empty string if the run predates the changes.
     """
     blocks: list[str] = []
+    unchanged: list[str] = []
     for city in run["cities"]:
         changes = city.get("changes")
         if changes is None:
@@ -213,7 +217,13 @@ def changes_section(run: dict[str, Any]) -> str:
             ]
         )
         header = f"<b>{_cell(city['city'])}</b>: {_cell(changes_summary(changes))}"
+        if changes["compared"] and not body and not changes["updated"]:
+            unchanged.append(f"<li>{header}</li>")
+            continue
         blocks.append(f"<details><summary>{header}</summary>{body}</details>" if body else f"<p>{header}</p>")
+    if unchanged:
+        count = f"{len(unchanged)} {'city' if len(unchanged) == 1 else 'cities'} with no change"
+        blocks.append(f"<details><summary>{count}</summary><ul>{''.join(unchanged)}</ul></details>")
     if not blocks:
         return ""
     return "<h2>Changes since the last approved collection</h2>" + "".join(blocks) + "<h2>Collection health</h2>"

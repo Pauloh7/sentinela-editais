@@ -14,7 +14,7 @@ A scraper for public procurement notices from Brazilian city halls that only say
 <img src="docs/list.png" width="49%" alt="List of every notice, newest first, with search and filters by city, procurement method and status">
 </p>
 
-*Panel and notice list of run `20261220T182711` (Dec 20, 2026 at 18:27, Brasília time), rebuilt offline from its stored responses by the code of this repository. Text stored before the code moved to English, such as the reason a city was not compared, stays in Portuguese.*
+*Panel and notice list of run `20261221T111628` (Dec 21, 2026 at 11:16, Brasília time), with 37 cities and 33,864 notices. The panel was built from the run's `result.json` by the code of this repository; the list is the page as published.*
 
 Most scrapers fail silently: the site changes a CSS class, the pagination or the wording of a message, and the code keeps running, only returning less data, or none. This project collects the procurement notices (*editais de licitação*) of city halls that use two portal vendors (Instar Tecnologia and Assesi) and checks every run in three independent ways: the HTML listing, the export the portal itself offers (a CSV per page on Instar, a JSON of the whole list on Assesi), and the PNCP (Portal Nacional de Contratações Públicas, Brazil's national public procurement portal).
 

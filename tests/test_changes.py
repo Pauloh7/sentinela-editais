@@ -238,6 +238,25 @@ def test_panel_shows_link_and_escapes_the_text() -> None:
     assert "&lt;script&gt;" in panel
 
 
+def test_cities_with_no_change_share_one_line() -> None:
+    """Only a city compared with no difference goes to the shared line; one not compared keeps its reason in sight."""
+    same, moved = _notice(7), _notice(7)
+    moved["updated_at"] = "01/01/2027 às 08h00"
+    results = {
+        "Quiet A": compare_city("ok", [same], [same], "e1"),
+        "Quiet B": compare_city("ok", [same], [same], "e1"),
+        "New": compare_city("ok", [same], [], "e1"),
+        "Moved": compare_city("ok", [moved], [same], "e1"),
+        "Failed": compare_city("error", [], None, None),
+    }
+    cities = [{"city": name, "host": "https://a", "changes": asdict(changes)} for name, changes in results.items()]
+    before, shared = changes_section({"cities": cities}).split("<summary>2 cities with no change</summary>")
+    assert all(f"<b>{name}</b>" in before for name in ("New", "Moved", "Failed"))
+    assert "not compared (collection with verdict error)" in before
+    assert "Quiet" not in before
+    assert all(f"<b>{name}</b>" in shared for name in ("Quiet A", "Quiet B"))
+
+
 def test_run_without_changes_has_no_section() -> None:
     """A ``result.json`` from before the changes existed yields the panel without the section."""
     run = {"run": "e1", "pncp_window": None, "cities": [{"city": "A", "host": "https://a"}]}

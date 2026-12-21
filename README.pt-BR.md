@@ -11,7 +11,7 @@ Raspador de editais de licitação de portais municipais que só diz "deu certo"
 <img src="docs/list.png" width="49%" alt="Lista de todos os editais, do mais recente ao mais antigo, com busca e filtros por cidade, modalidade e situação">
 </p>
 
-*Painel e lista de editais da execução `20261220T182711` (20/12/2026 às 18h27, horário de Brasília), refeitos sem rede a partir das respostas gravadas, com o código deste repositório. Texto gravado antes de o código passar para o inglês, como o motivo de uma cidade não ter sido comparada, continua em português.*
+*Painel e lista de editais da execução `20261221T111628` (21/12/2026 às 11h16, horário de Brasília), com 37 cidades e 33.864 editais. O painel foi montado a partir do `result.json` da execução com o código deste repositório; a lista é a página como publicada.*
 
 Quase todo raspador falha em silêncio: o site muda uma classe CSS, a paginação ou o texto de uma mensagem, e o código continua rodando, só que devolve menos dados, ou nada. Este projeto coleta os editais de prefeituras que usam dois fornecedores de portal (Instar Tecnologia e Assesi) e confere cada execução por três caminhos independentes: a listagem em HTML, a exportação que o próprio portal oferece (um CSV por página na Instar, um JSON da lista inteira na Assesi) e o PNCP (Portal Nacional de Contratações Públicas).
 
