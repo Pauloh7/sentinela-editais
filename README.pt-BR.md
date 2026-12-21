@@ -110,7 +110,7 @@ Uma nota (gravidade `ok`) aparece no relatório sem piorar o veredito. Existem d
 
 ## Desenvolvimento
 
-- `ruff check` e `ruff format` (lint e formatação), `mypy` em modo estrito no pacote, nos scripts e nos testes, e `pytest` com cobertura de ramos de pelo menos 85%: tudo roda no CI, junto com a conferência das tabelas de mutação e a construção da imagem Docker.
+- `ruff check` (lint, e nenhuma função acima de 10 de complexidade ciclomática) e `ruff format`, `mypy` em modo estrito no pacote, nos scripts e nos testes, e `pytest` com cobertura de ramos de pelo menos 85%: tudo roda no CI, junto com a conferência das tabelas de mutação e a construção da imagem Docker.
 - `pre-commit install` roda as mesmas verificações antes de cada commit.
 - Os leitores são testados em páginas e exportações salvas de portais reais, com mutações delas (uma linha a menos na primeira, numa do meio e na última página, um rótulo renomeado, a exportação cortada); o leitor de CSV também em arquivos gerados pelo [Hypothesis](https://hypothesis.readthedocs.io/). Nenhum teste acessa a rede: uma fixture faz qualquer requisição HTTP real falhar.
 
