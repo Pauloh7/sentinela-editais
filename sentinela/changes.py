@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sentinela.models import APPROVED
 from sentinela.text import slug
 
 NOTICES_DIR = "notices"
@@ -29,8 +30,6 @@ OLD_NOTICES_FILE = "editais.jsonl"
 """Single baseline file from before ``NOTICES_DIR``: read if the folder does not exist, deleted on the next save."""
 BASELINE_FILE = "baseline.json"
 """City → run its notices came from."""
-COMPARABLE_VERDICTS = frozenset({"ok", "confirmed_empty"})
-"""Verdicts in which the whole listing was read and checked."""
 COMPARED_FIELDS = ("title", "description", "status", "restricted", "estimated_value", "awarded_value")
 """Notice fields compared between runs, besides each label in ``fields``."""
 UPDATE_FIELD = "updated_at"
@@ -208,7 +207,7 @@ def compare_city(
     Returns:
         The changes, or ``compared=False`` with the reason.
     """
-    if verdict not in COMPARABLE_VERDICTS:
+    if verdict not in APPROVED:
         return Changes(False, reason=f"collection with verdict {verdict}")
     if baseline is None:
         return Changes(False, reason="no earlier approved collection")
@@ -256,7 +255,7 @@ def save_baseline(
     new_origin: dict[str, str] = {}
     new_files: dict[Path, list[dict[str, Any]]] = {}
     for city in cities:
-        if verdicts.get(city) in COMPARABLE_VERDICTS:
+        if verdicts.get(city) in APPROVED:
             notices, new_origin[city] = current_notices.get(city, []), run
         elif city in origin:
             notices, new_origin[city] = baseline.get(city, []), origin[city]

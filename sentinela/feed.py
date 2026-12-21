@@ -15,7 +15,7 @@ from urllib.parse import quote
 from xml.etree import ElementTree
 
 from sentinela.models import TIMEZONE
-from sentinela.panel import notice_url
+from sentinela.portals import notice_url
 
 FEED_FILE = "feed.xml"
 """Name of the feed written to the destination folder."""
@@ -80,7 +80,6 @@ def entries(data_dir: Path, runs: int = RUNS_IN_FEED) -> list[dict[str, Any]]:
             changes = city.get("changes")
             if not changes or not changes.get("compared"):
                 continue
-            host, portal = city["host"], city.get("portal", "instar")
             prefix = f"tag:pauloh7.github.io,2026:sentinela-editais/{name}/{quote(city['city'])}"
             # The id suffixes "novo" (new) and "alterado" (changed) stay in Portuguese: an Atom entry id must not
             # change, or feed readers show the entries already published again.
@@ -89,7 +88,7 @@ def entries(data_dir: Path, runs: int = RUNS_IN_FEED) -> list[dict[str, Any]]:
                     {
                         "id": f"{prefix}/{notice['portal_id']}/novo",
                         "title": f"{city['city']}: {_notice_title(notice)}",
-                        "link": notice_url(host, notice["portal_id"], portal),
+                        "link": notice_url(city, notice["portal_id"]),
                         "updated": when,
                         "summary": "; ".join(
                             str(p) for p in (f"status: {notice.get('status')}", notice.get("description")) if p
@@ -101,7 +100,7 @@ def entries(data_dir: Path, runs: int = RUNS_IN_FEED) -> list[dict[str, Any]]:
                     {
                         "id": f"{prefix}/{changed['portal_id']}/alterado",
                         "title": f"{city['city']} (changed): {changed['title']}",
-                        "link": notice_url(host, changed["portal_id"], portal),
+                        "link": notice_url(city, changed["portal_id"]),
                         "updated": when,
                         "summary": "; ".join(
                             f"{m['field_name']}: {m['before']} → {m['after']}" for m in changed["field_changes"]

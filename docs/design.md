@@ -39,11 +39,12 @@ flowchart LR
 
 | Module | Role |
 |---|---|
-| `portals` | The portal software of each city (`portal:` in `cities.yaml`) and how it is collected, read back and verified. |
+| `portals` | The portal software of each city (`portal:` in `cities.yaml`) and how it is collected, read back, verified, matched to the PNCP and linked to. |
 | `collection` | HTTP: robots.txt, pause, one retry on a dropped connection, raw responses stored compressed. |
 | `instar`, `assesi` | Parsers. They read and describe the page (total, items, links, labels); they never judge it. |
 | `verification`, `assesi_verification` | The rules that turn what was read into a verdict and findings. |
-| `pncp`, `pncp_cache`, `pncp_store` | The third source: queries, the incremental cache, the snapshot of each city and the cross-check. |
+| `pncp`, `pncp_cache`, `pncp_store` | The third source: queries, the incremental cache, and the snapshot and summary of each city. |
+| `pncp_match` | How the PNCP purchases are matched to the notices, without the network. |
 | `changes` | What changed since the last approved collection of each city. |
 | `runner` | Orchestration: threads, order of output, metrics of the run, `reverify`. |
 | `panel`, `listing`, `feed` | Static outputs. |
@@ -108,7 +109,7 @@ The state query was checked against the CNPJ query on real data before the chang
 
 ### One registry of portals
 
-The second vendor came in as a module pair (parser and rules) and an entry in `portals.PORTALS`. The run, `reverify`, the PNCP cache, the changes, the panel and the feed did not change, apart from the link to a notice and the key that matches PNCP purchases to notices, since each portal numbers its notices its own way. Each vendor keeps its own rules instead of a common lowest denominator: what counts as proof depends on what the portal offers.
+The second vendor came in as a module pair (parser and rules) and an entry in `portals.PORTALS`. The run, `reverify`, the PNCP cache, the changes, the panel and the feed do not know which vendor a city uses. The entry also has the address of a notice and the rule that matches PNCP purchases to notices, since each portal numbers its notices its own way. Each vendor keeps its own rules instead of a common lowest denominator: what counts as proof depends on what the portal offers.
 
 ### A static site
 

@@ -19,7 +19,7 @@ import yaml
 
 from sentinela.changes import read_baseline
 from sentinela.page import STYLE, navigation
-from sentinela.panel import DETAIL_PATHS, notice_url
+from sentinela.portals import notice_url, url_template
 
 LIST_FILE = "notices.html"
 """Name of the page written to the destination folder."""
@@ -118,12 +118,12 @@ def _row(notice: dict[str, Any], tables: dict[str, dict[str, int]]) -> list[Any]
     ]
 
 
-def _csv_row(notice: dict[str, Any], host: tuple[str, str] | None, run: str) -> list[Any]:
+def _csv_row(notice: dict[str, Any], city: dict[str, Any] | None, run: str) -> list[Any]:
     """The fields of a notice in the order of ``CSV_COLUMNS``.
 
     Args:
         notice: Notice as saved in the baseline of the changes.
-        host: Base URL and portal software of the city, or ``None`` if the city left the cities file.
+        city: Its city in ``cities.yaml``, or ``None`` if the city left the file.
         run: Run the notice comes from.
 
     Returns:
@@ -145,7 +145,7 @@ def _csv_row(notice: dict[str, Any], host: tuple[str, str] | None, run: str) -> 
         notice.get("updated_at"),
         notice.get("estimated_value"),
         notice.get("awarded_value"),
-        notice_url(host[0], notice["portal_id"], host[1]) if host else None,
+        notice_url(city, notice["portal_id"]) if city else None,
     ]
 
 
@@ -178,10 +178,7 @@ def build_list(cities_file: Path, data_dir: Path, destination: Path) -> Path:
     notices, origin = read_baseline(data_dir)
     if not origin:
         raise FileNotFoundError(f"no notice baseline in {data_dir}")
-    hosts = {
-        c["name"]: (c["host"], c.get("portal", "instar"))
-        for c in yaml.safe_load(cities_file.read_text(encoding="utf-8"))["cities"]
-    }
+    cities = {c["name"]: c for c in yaml.safe_load(cities_file.read_text(encoding="utf-8"))["cities"]}
     tables: dict[str, dict[str, int]] = {column: {} for column in INDEXED}
     rows = [_row(e, tables) for listing in notices.values() for e in listing]
     # City by city and one list per column: on Dec 21, 2026 it compressed to 1.4 MB, against 1.9 MB newest first.
@@ -190,7 +187,7 @@ def build_list(cities_file: Path, data_dir: Path, destination: Path) -> Path:
     first = {
         "columns": COLUMNS,
         "values": {column: list(table) for column, table in tables.items()},
-        "links": [hosts[c][0] + DETAIL_PATHS[hosts[c][1]] if c in hosts else None for c in tables["city"]],
+        "links": [url_template(cities[c]) if c in cities else None for c in tables["city"]],
         "notices": _newest_first(rows)[:FIRST_NOTICES],
         "total": len(rows),
         "file": DATA_FILE,
@@ -208,7 +205,7 @@ def build_list(cities_file: Path, data_dir: Path, destination: Path) -> Path:
         writer = csv.writer(output)
         writer.writerow(CSV_COLUMNS)
         for city, listing in notices.items():
-            writer.writerows(_csv_row(e, hosts.get(city), origin[city]) for e in listing)
+            writer.writerows(_csv_row(e, cities.get(city), origin[city]) for e in listing)
     return file_path
 
 

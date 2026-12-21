@@ -11,8 +11,8 @@ from typing import Any
 
 import pytest
 
-from sentinela.panel import build_panel, pncp_status
-from sentinela.pncp_store import report_lines
+from sentinela.panel import build_panel
+from sentinela.pncp_store import pncp_status, report_lines
 
 CERTIFICATE_FAILURE = (
     "method 1, page 1: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: "

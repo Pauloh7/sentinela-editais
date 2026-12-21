@@ -118,7 +118,7 @@ def pncp_group(text: str) -> str:
 
 
 def pncp_status(text: str) -> str:
-    """Translates a city's PNCP summary, as ``pncp_status`` of the panel writes it.
+    """Translates a city's PNCP summary, as ``pncp_store.pncp_status`` writes it.
 
     Args:
         text: Summary: not queried, failed, or the cross-check groups separated by ``; ``.

@@ -17,8 +17,8 @@ sys.path[:0] = [str(ROOT), str(ROOT / "scripts")]
 
 import translation
 
-from sentinela.panel import pncp_status
-from sentinela.pncp import COMPETITIVE_PREFIXES
+from sentinela.pncp_match import COMPETITIVE_PREFIXES
+from sentinela.pncp_store import pncp_status
 
 
 def _pair(pair: list[int] | None) -> str:

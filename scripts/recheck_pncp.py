@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from sentinela.changes import city_file
 from sentinela.coverage import report
 from sentinela.models import Notice
-from sentinela.pncp import InstarNotices, Purchase, match_by_subject, purchases_from_records
+from sentinela.pncp_match import InstarNotices, Purchase, match_by_subject, purchases_from_records
 from sentinela.portals import PORTALS, portal_of
 
 _NOTICE_FIELDS = {field.name for field in fields(Notice)}
