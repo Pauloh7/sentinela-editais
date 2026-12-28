@@ -8,6 +8,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - One GitHub issue per city that ends `error` or `suspicious`, or whose PNCP query fails for 3 runs in a row, and one for a run that does not finish. A run that proves the city again closes it.
 
+### Fixed
+
+- `sentinela coverage` counted the PNCP purchases of a city whose collection ended `error` or `suspicious` as not found on its portal. Those cities no longer enter any count, and the report names every city left out, with the reason.
+
 ## [0.3.0] - 2026-12-21
 
 ### Changed
