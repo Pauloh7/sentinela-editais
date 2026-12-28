@@ -11,12 +11,29 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from sentinela.models import Verdict
 from sentinela.pncp_match import COMPETITIVE_PREFIXES, method_family
 from sentinela.portals import portal_of
 
 HEADER = ("city", "portal", "verdict", "notices", "PNCP purchases", "found", "no key", "not found", "competitive")
 """Columns of the per-city table; ``found`` adds the three ways of matching, ``competitive`` counts the purchases not
 found that require a published notice (*pregão*, *concorrência*...)."""
+
+
+PROVEN = (Verdict.OK, Verdict.CONFIRMED_EMPTY)
+"""Verdicts of a complete collection. After any other, a purchase not found may be a notice that was not read."""
+
+
+def _left_out(city: dict[str, Any]) -> str | None:
+    """Why a city cannot be counted, or ``None`` if it can."""
+    if city["verdict"] not in PROVEN:
+        return f"the collection ended `{city['verdict']}`"
+    check = city.get("pncp")
+    if not check:
+        return "no cross-check with the PNCP"
+    if check["failures"]:
+        return f"the PNCP query failed: {'; '.join(check['failures'])}"
+    return None
 
 
 def _competitive(purchase: dict[str, Any]) -> bool:
@@ -31,14 +48,15 @@ def city_rows(result: dict[str, Any]) -> list[list[Any]]:
         result: A ``result.json``.
 
     Returns:
-        The rows, with the cells of ``HEADER``; cities without a cross-check (no CNPJ, PNCP not queried) are left out.
+        The rows, with the cells of ``HEADER``. Cities whose collection was not proven complete, or without a
+        cross-check (no CNPJ, PNCP not queried or failed), are left out; ``report`` names them.
     """
     rows: list[list[Any]] = []
     total = Counter[str]()
     for city in result["cities"]:
-        check = city.get("pncp")
-        if not check or check["failures"]:
+        if _left_out(city):
             continue
+        check = city["pncp"]
         found = len(check["matched"]) + len(check["loosely_matched"]) + len(check["process_only"])
         missing = check["missing"]
         competitive = sum(1 for p in missing if _competitive(p))
@@ -70,10 +88,9 @@ def missing_by(result: dict[str, Any], key: str) -> Counter[tuple[str, str]]:
     """
     counts: Counter[tuple[str, str]] = Counter()
     for city in result["cities"]:
-        check = city.get("pncp")
-        if not check or check["failures"]:
+        if _left_out(city):
             continue
-        for purchase in check["missing"]:
+        for purchase in city["pncp"]["missing"]:
             if key == "family":
                 kind = "competitive" if _competitive(purchase) else "direct"
                 counts[(method_family(purchase["method"]), kind)] += 1
@@ -98,10 +115,14 @@ def report(result: dict[str, Any]) -> str:
         result: A ``result.json``.
 
     Returns:
-        Markdown: the per-city table, the purchases not found by family and the competitive ones by sending system.
+        Markdown: the per-city table, the cities left out and why, the purchases not found by family and the
+        competitive ones by sending system.
     """
     lines = [f"Run `{result['run']}`, PNCP window {result.get('pncp_window')}.", ""]
     lines += _table(HEADER, city_rows(result))
+    left_out = [f"- {city['city']}: {why}" for city in result["cities"] if (why := _left_out(city))]
+    if left_out:
+        lines += ["", f"Left out of every count, {len(left_out)} of {len(result['cities'])} cities:", "", *left_out]
     family = missing_by(result, "family")
     lines += ["", "Not found on the portal, by procurement family:", ""]
     lines += _table(("family", "kind", "purchases"), [[f, k, n] for (f, k), n in family.most_common()])
