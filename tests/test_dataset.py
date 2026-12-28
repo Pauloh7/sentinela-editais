@@ -19,7 +19,6 @@ from test_collection import _inocencia_portal
 from sentinela import collection as collection_module
 from sentinela import dataset, portals, runner
 from sentinela.collection import Collection, collect_assesi
-from sentinela.models import TIMEZONE
 
 
 def _schema(name: str) -> Draft202012Validator:
@@ -76,11 +75,11 @@ def test_schema_refuses_an_unknown_verdict_and_a_missing_field(run_dir: Path) ->
 
 
 def test_parquet_has_typed_columns(run_dir: Path, tmp_path: Path) -> None:
-    """Dates become timestamps in Brasília time and amounts decimals, for both portals."""
+    """Dates become timestamps without a time zone and amounts decimals, for both portals."""
     path = dataset.build_dataset(tmp_path / "cities.yaml", tmp_path / "data", tmp_path / "site")
     table = pq.read_table(path)
     assert table.schema.names == [name for name, _ in dataset.COLUMNS]
-    assert str(table.schema.field("posted").type) == "timestamp[ms, tz=-03:00]"
+    assert str(table.schema.field("posted").type) == "timestamp[ms]"
     assert str(table.schema.field("estimated_value").type) == "decimal128(15, 2)"
     rows = table.to_pylist()
     assert len(rows) == 129
@@ -97,8 +96,9 @@ def test_parquet_has_typed_columns(run_dir: Path, tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("25/08/2026 às 16h30", datetime(2026, 8, 25, 16, 30, tzinfo=TIMEZONE)),
-        ("25/08/2026", datetime(2026, 8, 25, tzinfo=TIMEZONE)),
+        ("25/08/2026 às 16h30", datetime(2026, 8, 25, 16, 30)),
+        ("25/08/2026", datetime(2026, 8, 25)),
+        ("10/12/2018 às 09h00", datetime(2018, 12, 10, 9)),
         ("", None),
         (None, None),
         ("00/00/2013", None),
@@ -106,7 +106,7 @@ def test_parquet_has_typed_columns(run_dir: Path, tmp_path: Path) -> None:
         ("31/12/9999 às 23h59", None),
         ("30/03/0820 às 09h00", None),
         ("07/12/2202 às 08h30", None),
-        ("31/12/2099 às 23h59", datetime(2099, 12, 31, 23, 59, tzinfo=TIMEZONE)),
+        ("31/12/2099 às 23h59", datetime(2099, 12, 31, 23, 59)),
     ],
 )
 def test_portal_dates(text: str | None, expected: datetime | None) -> None:

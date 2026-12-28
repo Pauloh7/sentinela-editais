@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- `notices.parquet`: the dates no longer have a time zone, because the portals' dates come without one. They all had -03:00, which is the wrong instant under daylight saving time (it ended in 2019) and for local times in Mato Grosso do Sul (UTC-4). The day and the time are the same as before.
 - `sentinela coverage` counted the PNCP purchases of a city whose collection ended `error` or `suspicious` as not found on its portal. Those cities no longer enter any count, and the report names every city left out, with the reason.
 
 ## [0.3.0] - 2026-12-21
