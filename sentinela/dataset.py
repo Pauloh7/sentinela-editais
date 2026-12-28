@@ -1,9 +1,12 @@
 """The notices as a typed dataset: ``notices.parquet``, with the JSON Schemas of the files a run writes.
 
 ``notices.csv`` keeps each value as the portal shows it (``25/08/2026 às 16h30``, ``R$ 1.234,56``). The Parquet file
-has the same notices with types: dates as timestamps in Brasília time (a date without a time becomes 00:00), money as
-``decimal(15, 2)``. A value in a format the conversion does not know stops the export instead of becoming null: the
-verification already requires these formats, so an unknown one means a rule is missing.
+has the same notices with types: dates as timestamps (a date without a time becomes 00:00), money as ``decimal(15, 2)``.
+A value in a format the conversion does not know stops the export instead of becoming null: the verification already
+requires these formats, so an unknown one means a rule is missing.
+
+The timestamps have no time zone, because the dates come without one. A fixed -03:00 would be the wrong instant under
+daylight saving time, which ended in 2019, and for a local time in Mato Grosso do Sul, which is one hour behind.
 """
 
 from __future__ import annotations
@@ -18,7 +21,6 @@ from typing import Any
 import yaml
 
 from sentinela.changes import read_baseline
-from sentinela.models import TIMEZONE
 from sentinela.portals import notice_url, portal_of
 
 PARQUET_FILE = "notices.parquet"
@@ -51,7 +53,7 @@ COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def portal_datetime(text: str | None) -> datetime | None:
-    """Convert a portal date to a datetime in Brasília time.
+    """Convert a portal date to a datetime without a time zone: the day and the time the portal shows.
 
     A day, month or year of zeros ("00/00/2013", "09/00/0000") is how the portals show a date that was not filled in,
     and a year outside ``_YEARS`` is a typing error or a stand-in for no deadline ("31/12/9999 às 23h59", which is past
@@ -74,7 +76,7 @@ def portal_datetime(text: str | None) -> datetime | None:
     day, month, year, hour, minute = found.groups()
     if 0 in (int(day), int(month)) or int(year) not in _YEARS:
         return None
-    return datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0), tzinfo=TIMEZONE)
+    return datetime(int(year), int(month), int(day), int(hour or 0), int(minute or 0))
 
 
 def portal_money(text: str | None) -> Decimal | None:
@@ -165,7 +167,7 @@ def build_dataset(cities_file: Path, data_dir: Path, destination: Path) -> Path:
     types = {
         "string": pa.string(),
         "int64": pa.int64(),
-        "timestamp": pa.timestamp("ms", tz="-03:00"),
+        "timestamp": pa.timestamp("ms"),
         "decimal": pa.decimal128(15, 2),
     }
     schema = pa.schema([pa.field(name, types[kind]) for name, kind in COLUMNS])
